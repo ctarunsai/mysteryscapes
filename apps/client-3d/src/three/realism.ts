@@ -172,7 +172,7 @@ export function dustMotes(bounds: Bounds, ceiling: number, count: number, seed =
   geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   geo.setAttribute("phase", new THREE.BufferAttribute(phase, 1));
   const mat = new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 }, map: { value: blobTexture() }, color: { value: new THREE.Color(1.0, 0.86, 0.62) }, size: { value: 0.03 }, scale: { value: 600 } },
+    uniforms: { time: { value: 0 }, map: { value: blobTexture() }, color: { value: new THREE.Color(1.0, 0.86, 0.62) }, size: { value: 0.016 }, scale: { value: 600 } },
     vertexShader: `
       attribute float phase; uniform float time; uniform float size; uniform float scale; varying float vA;
       void main(){
@@ -183,13 +183,13 @@ export function dustMotes(bounds: Bounds, ceiling: number, count: number, seed =
         p.z += cos(t * 1.1) * 0.18 + cos(t * 0.29) * 0.3;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = size * scale / -mv.z;
+        gl_PointSize = min(5.0, size * scale / -mv.z);
         // twinkle as motes turn through the light; fade very close to the camera
-        vA = (0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 7.0 + phase * 3.0), 3.0)) * smoothstep(0.3, 1.2, -mv.z);
+        vA = (0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 7.0 + phase * 3.0), 3.0)) * smoothstep(0.8, 2.4, -mv.z);
       }`,
     fragmentShader: `
       uniform sampler2D map; uniform vec3 color; varying float vA;
-      void main(){ float a = texture2D(map, gl_PointCoord).r * vA * 0.55; if (a < 0.01) discard; gl_FragColor = vec4(color * a, a); }`,
+      void main(){ float a = texture2D(map, gl_PointCoord).r * vA * 0.32; if (a < 0.01) discard; gl_FragColor = vec4(color * a, a); }`,
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,

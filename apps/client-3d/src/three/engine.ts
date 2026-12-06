@@ -115,8 +115,9 @@ export class Engine {
     const dpr = window.devicePixelRatio || 1;
     this.renderer.setPixelRatio(q === "high" ? Math.min(dpr, 2) : q === "medium" ? Math.min(dpr, 1.5) : Math.min(dpr, 1));
     this.renderer.shadowMap.enabled = q !== "low";
-    // soft, filtered shadow edges on medium/high (low has no shadow maps; it gets contact shadows instead)
-    this.renderer.shadowMap.type = q === "low" ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    // filtered PCF shadows (three r187 removed PCFSoftShadowMap; switching to it at runtime breaks the shadow
+    // sampler with "texture format and sampler type mismatch" and renders black). Softness comes from shadow.radius.
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.canvas.dataset.quality = q;
     this.scene.traverse((o) => {
       const l = o as THREE.Light & { shadow?: THREE.LightShadow };

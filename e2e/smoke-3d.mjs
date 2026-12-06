@@ -34,6 +34,8 @@ await a.click("[data-testid=create-room]");
 const lv = await until(a, (x) => x.phase === "lobby", "lobby");
 await b.goto(`${base}/?room=${lv.roomCode}&quality=${process.env.Q ?? "medium"}`);
 await b.click("[data-testid=opt-body-round]").catch(() => {});
+if (process.env.LOOK) for (const id of ["opt-skin-ebony", "opt-hair-blonde", "opt-outfit-burgundy"]) await b.click(`[data-testid=${id}]`).catch((e) => log("look click", e.message));
+if (process.env.LOOK) for (const id of ["opt-skin-porcelain", "opt-hair-auburn", "opt-outfit-navy"]) await a.click(`[data-testid=${id}]`).catch((e) => log("look click", e.message));
 await b.fill("[data-testid=join-code]", lv.roomCode).catch(() => {});
 await b.click("[data-testid=join-room]").catch(() => {});
 await until(b, (x) => x.phase === "lobby", "b lobby");
