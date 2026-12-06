@@ -460,3 +460,15 @@ body { touch-action: manipulation; } /* no accidental double-tap page zoom; pinc
 .qr-thanks { color: var(--good); font-weight: 600; }
 
 .main { position: relative; }
+/* readable on the parchment certificate */
+.certificate .awards-title { color: #6b4a1c; }
+.certificate .award { background: rgba(122,46,34,0.08); border-color: #a88a52; }
+.certificate .award b { color: #5a2a16; }
+.certificate .award span { color: #4a3a28; }
+.certificate .btn.ghost { color: #3a2410; border-color: #a88a52; }
+.certificate .share-preview { background: rgba(255,255,255,0.35); color: var(--ink); border-color: #a88a52; }
+.certificate .quick-rate .star { color: #a08a68; }
+.certificate .quick-rate .star.on { color: #c98a12; }
+.certificate .fb-note { background: #fffaf0; color: var(--ink); border-color: #a88a52; }
+.certificate .qr-thanks { color: #2f6b2a; }
+.certificate .results-credits { color: #6b5434; }
