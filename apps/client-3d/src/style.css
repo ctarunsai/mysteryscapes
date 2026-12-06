@@ -319,9 +319,9 @@ button:focus:not(:focus-visible) { outline: none; }
 .share-card pre { white-space: pre-wrap; font-size: 0.85rem; background: rgba(0,0,0,0.25); padding: 0.5rem 0.7rem; border-radius: 8px; margin: 0; }
 /* A6: big thumb-sized Interact button on touch screens */
 @media (pointer: coarse) {
-  /* sits between the joystick (left) and the emote column (right) */
-  .prompt3d { font-size: 1.1rem; padding: 0.9rem 1.2rem; min-height: 56px; border-radius: 999px; left: auto; right: 4.4rem; bottom: 1.2rem; transform: none; max-width: calc(100vw - 16.5rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .prompt3d.hidden { transform: translateY(8px); }
+  /* thumb-sized, centred just above the joystick / emote row so it never collides with them */
+  .prompt3d { font-size: 1.1rem; padding: 0.9rem 1.3rem; min-height: 56px; border-radius: 999px; left: 50%; right: auto; bottom: calc(13rem + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100vw - 2rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prompt3d.hidden { transform: translate(-50%, 8px); }
   .prompt3d kbd { font-size: 1.1rem; }
 }
 
