@@ -131,7 +131,9 @@ export class World {
         }
         existing.setCustomization(p.customization, isMe);
         existing.setInspecting(isMe ? null : this.labelFor(p.inspecting ?? null));
-        existing.root.visible = p.connected || isMe;
+        // Playtest 1: never hide a teammate because their socket dropped or their tab is hidden; ghost them instead.
+        existing.root.visible = true;
+        if (!isMe) existing.setAway(p.away ?? !p.connected);
         continue;
       }
       if (this.loadingChars.has(p.id)) continue;
@@ -150,7 +152,8 @@ export class World {
         buf.push(p.pose3d ?? { x: spawn.x, z: spawn.z, ry: Math.PI, anim: "idle" });
         this.remotes.set(p.id, { ch, buf });
         ch.setInspecting(this.labelFor(p.inspecting ?? null));
-        ch.root.visible = p.connected;
+        ch.root.visible = true;
+        ch.setAway(p.away ?? !p.connected);
       }
     }
   }

@@ -636,7 +636,7 @@ export class App {
           h("div", { class: "pc-portrait" }, portrait(p.role, p.customization.color, 150)),
           h("div", { class: "pname" }, p.customization.name, p.isHost ? " 👑" : "", p.id === v.you ? " (you)" : ""),
           h("div", { class: "prole", style: `color:${ROLE_COLORS[p.role]}` }, ROLES.find((r) => r.id === p.role)?.name ?? p.role),
-          h("div", { class: "pready" }, !p.connected ? "reconnecting…" : p.ready ? "✔ Ready" : "Not ready"),
+          h("div", { class: "pready" }, !p.connected ? "💤 reconnecting…" : p.away ? "💤 away" : p.ready ? "✔ Ready" : "Not ready"),
         ),
       ),
       ...Array.from({ length: MAX_PLAYERS - v.players.length }, () => h("div", { class: "player-card empty" }, h("span", {}, "An empty chair"), h("small", {}, "Share the code to invite a friend"))),

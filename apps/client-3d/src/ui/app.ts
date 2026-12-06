@@ -619,7 +619,7 @@ export class App {
           h("img", { src: `${BASE}assets/images/characters/${BODY_PREVIEW[p.customization.body] ?? "casual-walker"}.webp`, alt: "" }),
           h("div", { class: "pname" }, p.customization.name, p.isHost ? " 👑" : "", p.id === v.you ? " (you)" : ""),
           h("div", { class: "prole" }, ROLES.find((r) => r.id === p.role)?.name ?? p.role),
-          h("div", { class: "pready" }, !p.connected ? "reconnecting…" : p.ready ? "✔ Ready" : "Not ready"),
+          h("div", { class: "pready" }, !p.connected ? "💤 reconnecting…" : p.away ? "💤 away" : p.ready ? "✔ Ready" : "Not ready"),
         ),
       ),
       ...Array.from({ length: MAX_PLAYERS - v.players.length }, () => h("div", { class: "player-card empty" }, "Waiting for a friend…")),
@@ -1112,7 +1112,7 @@ export class App {
     } else if (this.tab === "team") {
       const searched = new Map(run.searched.map((s) => [s.objectId, s.by]));
       body.replaceChildren(
-        h("div", { class: "team" }, ...v.players.filter((p) => !p.left).map((p) => h("div", { class: `team-row${p.connected ? "" : " offline"}`, style: `--pc:${colorHex(p.customization.color)}` }, h("span", { class: "dot" }), h("b", {}, p.customization.name, p.id === v.you ? " (you)" : ""), h("small", {}, ROLES.find((r) => r.id === p.role)?.name ?? ""), h("span", { class: "muted small" }, !p.connected ? "reconnecting…" : p.inspecting ? `🔍 ${label(p.inspecting)}` : "exploring")))),
+        h("div", { class: "team" }, ...v.players.filter((p) => !p.left).map((p) => h("div", { class: `team-row${p.connected ? "" : " offline"}`, style: `--pc:${colorHex(p.customization.color)}` }, h("span", { class: "dot" }), h("b", {}, p.customization.name, p.id === v.you ? " (you)" : ""), h("small", {}, ROLES.find((r) => r.id === p.role)?.name ?? ""), h("span", { class: "muted small" }, !p.connected ? "💤 reconnecting…" : p.away ? "💤 away" : p.inspecting ? `🔍 ${label(p.inspecting)}` : "exploring")))),
         h("h4", {}, "Searched so far"),
         h(
           "div",

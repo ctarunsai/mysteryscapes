@@ -390,3 +390,9 @@ table.lic td:last-child { color: var(--muted, #cbb89a); }
 .new-ach .ach { background: rgba(232, 198, 106, .14); border-color: rgba(232, 198, 106, .5); }
 
 /* ---- round 2: Seed Tray + Dye Bench inputs ---- */
+
+/* Playtest 1: teammate away (tab hidden / reconnecting): dimmed tag with a zzz */
+.nametag.away .nametag-name { opacity: 0.6; }
+.nametag.away::before { content: "💤 away"; display: block; font-size: 11px; color: #e9dcc4; background: rgba(20,14,8,.7); padding: 1px 7px; border-radius: 999px; margin-bottom: 2px; animation: zzz 2.4s ease-in-out infinite; }
+@keyframes zzz { 50% { transform: translateY(-3px); opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { .nametag.away::before { animation: none; } }

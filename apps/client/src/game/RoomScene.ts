@@ -292,9 +292,12 @@ export class RoomScene extends Phaser.Scene {
         this.chars.set(p.id, c);
         if (isMe) this.me = c;
       }
-      c.setName(p.customization.name + (p.connected ? "" : " · offline"), color);
-      c.base.setAlpha(p.connected ? 1 : 0.45);
-      c.tint.setAlpha(p.connected ? 1 : 0.45);
+      // Playtest 1: a hidden tab / dropped socket keeps the seat; show the teammate dimmed with a zzz, never remove them.
+      const away = p.away ?? !p.connected;
+      c.away = away;
+      c.setName(p.customization.name + (away ? " 💤 away" : ""), color);
+      c.base.setAlpha(away ? 0.45 : 1);
+      c.tint.setAlpha(away ? 0.45 : 1);
       if (!isMe) {
         // authoritative state only when we have no fresh relay samples (e.g. right after joining or reconnect)
         const fresh = now - (this.lastRemoteSeen.get(p.id) ?? 0) < 1500;
@@ -564,8 +567,8 @@ export class RoomScene extends Phaser.Scene {
   }
 
   /** Test hook: screen positions of characters (for e2e). */
-  debugState(): { id: string; x: number; y: number; anim: string; facing: string }[] {
-    return [...this.chars.values()].map((c) => ({ id: c.id, x: c.x, y: c.y, anim: c.anim, facing: c.facing }));
+  debugState(): { id: string; x: number; y: number; anim: string; facing: string; away: boolean; alpha: number }[] {
+    return [...this.chars.values()].map((c) => ({ id: c.id, x: c.x, y: c.y, anim: c.anim, facing: c.facing, away: c.away, alpha: c.base.alpha }));
   }
 
   get nearObject(): string | null {
