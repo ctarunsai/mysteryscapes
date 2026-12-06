@@ -1,4 +1,5 @@
 import type { Customization, Fact, PuzzlePublic, RoleId, RoomId, Vec2 } from "./types";
+import type { Anim, Facing } from "./movement";
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_MESSAGE_BYTES = 4096;
@@ -16,6 +17,10 @@ export type ClientMessage =
   | { type: "select_room"; roomId: RoomChoice }
   | { type: "start" }
   | { type: "move"; x: number; y: number }
+  /** High-frequency position stream for walking characters (~10 Hz). Relayed to everyone as a "pose" event; no full state broadcast. */
+  | { type: "pose"; x: number; y: number; facing: Facing; anim: Anim }
+  /** The player opened (objectId) or closed (null) a close-up view. Teammates see that, never the private content. */
+  | { type: "inspecting"; objectId: string | null }
   | { type: "inspect"; objectId: string }
   | { type: "submit"; puzzleId: string; answer: string }
   | { type: "hint"; viaAd?: boolean; viaCoins?: boolean }
@@ -37,6 +42,10 @@ export interface ViewPlayer {
   left: boolean;
   isHost: boolean;
   pos: Vec2;
+  /** Optional (added for walking characters); older servers omit them. */
+  facing?: Facing;
+  anim?: Anim;
+  inspecting?: string | null;
 }
 
 export interface ViewClue {
@@ -115,6 +124,8 @@ export type GameEvent =
   | { e: "emote"; playerId: string; emote: string }
   | { e: "ping"; playerId: string; objectId: string }
   | { e: "inspect"; playerId: string; objectId: string; found: string[] } // found only populated for the inspector
+  | { e: "pose"; playerId: string; x: number; y: number; facing: Facing; anim: Anim; at: number }
+  | { e: "inspecting"; playerId: string; objectId: string | null }
   | { e: "guess"; playerId: string; puzzleId: string; correct: boolean }
   | { e: "hint"; text: string }
   | { e: "advance"; puzzleIndex: number }
