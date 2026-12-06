@@ -1,3 +1,4 @@
+/* global Event */
 /**
  * Playtest 1 regression (Karthik: "the second one was gone" / "couldn't find a clue"), for the 2D or 3D client.
  *  - a teammate whose tab is hidden, frozen (CDP Page.setWebLifecycleState), or offline for longer than the old
