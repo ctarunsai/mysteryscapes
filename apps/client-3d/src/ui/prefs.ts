@@ -7,6 +7,10 @@ export interface Prefs {
   toggleInteract: boolean; // E opens AND closes a close-up (instead of Esc only)
   autoLowGraphics: boolean; // A6: drop to low when the frame rate stays under 30 fps
   tutorialDone: boolean;
+  /** Round 2 juice pack: sound + music volume (0..1) and vibration on phones. */
+  volume: number;
+  music: number;
+  haptics: boolean;
 }
 
 const KEY = "mysteryscapes3d.prefs.v1";
@@ -18,6 +22,9 @@ export const DEFAULT_PREFS: Prefs = {
   toggleInteract: true,
   autoLowGraphics: true,
   tutorialDone: false,
+  volume: 0.8,
+  music: 0.45,
+  haptics: true,
 };
 
 export function loadPrefs(): Prefs {
@@ -40,6 +47,9 @@ export function sanitizePrefs(p: Partial<Prefs> | null | undefined): Prefs {
     toggleInteract: o.toggleInteract !== false,
     autoLowGraphics: o.autoLowGraphics !== false,
     tutorialDone: !!o.tutorialDone,
+    volume: Number.isFinite(o.volume) ? Math.min(1, Math.max(0, o.volume)) : 0.8,
+    music: Number.isFinite(o.music) ? Math.min(1, Math.max(0, o.music)) : 0.45,
+    haptics: o.haptics !== false,
   };
 }
 

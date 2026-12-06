@@ -50,3 +50,15 @@ Read it:
 curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "https://mysteryscapes-server.<subdomain>.workers.dev/api/feedback?limit=50" | jq
 curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "http://localhost:8787/api/feedback?kind=bug" | jq '.items[] | {at: (.at/1000|todate), stars, text, roomId}'
 ```
+
+## Round 2: player reports and clean-up endpoints
+
+- **Reports.** When a player reports a teammate (chat panel → ⋯ name → Report), the server stores a feedback entry with
+  `kind: "report"` and `client: "server"`: room code, reporter and target names, a hash of the target's profile id
+  (never the id itself), the chosen reason and the target's last 15 chat lines (already filtered). Read them with
+  `GET /api/feedback?kind=report` and the admin token. A player can report the same teammate once per room.
+- **Delete one feedback entry:** `DELETE /api/feedback/<id>` with `Authorization: Bearer $ADMIN_TOKEN`.
+- **Close a room and wipe its storage:** `DELETE /api/rooms/<CODE>` with the same header. Connected players are
+  disconnected (close code 4006) and the client returns to the menu.
+- The live tests (`npm run test:live`, `e2e/live-3d-origins.mjs`) label their probe entries `[LIVE TEST - ignore]` and
+  delete the probe feedback and every room they created at the end when `ADMIN_TOKEN` is set in the environment.

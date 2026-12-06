@@ -157,6 +157,17 @@ async function playRoom(roomId, label) {
     if (Math.hypot(g.x - g0.x, g.z - g0.z) > 0.6) break;
     await sleep(250);
   }
+  // round 2 jog: Shift + W runs (the teammate sees the run animation)
+  await guest.keyboard.down("Shift");
+  let jogSeen = null;
+  let jogLocal = null;
+  for (let i = 0; i < 12 && jogSeen !== "run"; i++) {
+    await sleep(150);
+    jogLocal = (await world(guest)).anim;
+    jogSeen = (await world(host)).remotes[0]?.anim;
+  }
+  await guest.keyboard.up("Shift");
+  check(jogSeen === "run", `${label}: Shift jogs and the teammate sees the run animation (local ${jogLocal}, remote ${jogSeen})`);
   await guest.keyboard.up("w");
   await sleep(1500);
   const g1 = (await world(guest)).pos;
@@ -230,6 +241,10 @@ async function playRoom(roomId, label) {
       for (const ch of [...answer]) await p.click(`[data-testid=glyph-${pub.input.palette.indexOf(ch)}]`);
     } else if (t === "order") {
       for (const item of answer.split(",")) await p.click(`[data-testid=item-${item.replace(/\W+/g, "_")}]`);
+    } else if (t === "grid") {
+      for (const rc of answer.split(",")) await p.click(`[data-testid=cell-${rc.replace(":", "-")}]`);
+    } else if (t === "colors") {
+      for (const name of answer.split(",")) await p.click(`[data-testid=dye-${name}]`);
     } else {
       for (const ch of answer.toUpperCase()) await p.click(`[data-testid=key-${ch}]`);
     }
@@ -257,6 +272,22 @@ await playRoom("study", "Study");
 await host.click("[data-testid=next-room]");
 await until(host, (v) => v.phase === "lobby", "back to lobby");
 await playRoom("lighthouse", "Lighthouse");
+
+// round 2: family-safe chat + achievements in the lobby, then the third room (Moonlit Conservatory)
+await host.click("[data-testid=next-room]");
+await until(host, (v) => v.phase === "lobby", "back to lobby 2");
+await host.click("[data-testid=chat-mode]");
+await until(guest, (v) => v.chatMode === "safe", "safe chat on");
+check(/Safe chat on/.test(await guest.textContent("[data-testid=chat-mode-badge]")), "chat: teammate sees the Safe chat badge");
+await host.click("[data-testid=chat-mode]");
+const hw2 = (await view(host)).wallet;
+check((hw2.achievements ?? []).includes("first_escape") && hw2.streak?.count === 1, `achievements: First Escape unlocked, streak ${hw2.streak?.count}`);
+await host.click("[data-testid=achievements]");
+await host.waitForSelector("[data-testid=achievements-modal]");
+await shot(host, "09-achievements.png");
+await host.click("[data-testid=achievements-close]");
+await playRoom("conservatory", "Conservatory");
+check((await host.locator("[data-testid=new-achievements]").count()) === 1, "Conservatory: Grand Tour achievement shown on results");
 
 check(errors.length === 0, `no page errors (${errors.length})`);
 for (const e of errors.slice(0, 10)) log("   ", e);

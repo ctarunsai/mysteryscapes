@@ -215,5 +215,58 @@ function deviceWidget(pub: PuzzlePublic, d: CloseupDeps): HTMLElement {
       setTimeout(() => mo.observe(document.body, { childList: true, subtree: true }), 0);
       return w;
     }
+    case "grid": {
+      // Seed Tray: one seedling per row and per column; tapping a cell plants it (replacing that row's seedling)
+      const picks: (number | null)[] = Array.from({ length: input.rows }, () => null);
+      const cols = "ABCDEFGH".slice(0, input.cols).split("");
+      const tray = h("div", { class: "seed-tray", testid: "seed-tray", style: `grid-template-columns: 1.6em repeat(${input.cols}, 1fr)` });
+      const draw = () => {
+        tray.replaceChildren(
+          h("span", {}),
+          ...cols.map((c) => h("span", { class: "tray-label" }, c)),
+          ...picks.flatMap((p, r) => [
+            h("span", { class: "tray-label" }, String(r + 1)),
+            ...cols.map((c, ci) =>
+              h("button", { class: `tray-cell${p === ci ? " on" : ""}`, testid: `cell-${r}-${ci}`, "aria-label": `Row ${r + 1}, column ${c}`, "aria-pressed": String(p === ci), onclick: () => { picks[r] = picks[r] === ci ? null : ci; draw(); } }, p === ci ? "🌱" : ""),
+            ),
+          ]),
+        );
+      };
+      draw();
+      return h(
+        "div",
+        { class: "widget grid" },
+        tray,
+        h("div", { class: "row" },
+          h("button", { class: "btn ghost", testid: "clear-answer", onclick: () => { picks.fill(null); draw(); } }, "Clear"),
+          h("button", { class: "btn primary", testid: "submit-answer", onclick: () => picks.every((p) => p !== null) && d.submit(picks.map((c, r) => `${r}:${c}`).join(",")) }, "Plant the seeds"),
+        ),
+      );
+    }
+    case "colors": {
+      // Dye Bench: fill the vials left to right; colour names are always shown (colour-blind friendly)
+      let picked: string[] = [];
+      const vials = h("div", { class: "vials", testid: "vials" });
+      const nice = (n: string) => n[0] + n.slice(1).toLowerCase();
+      const draw = () =>
+        vials.replaceChildren(
+          ...Array.from({ length: input.length }, (_, i) => {
+            const c = input.palette.find((p) => p.name === picked[i]);
+            return h("div", { class: `vial${c ? " filled" : ""}`, testid: `vial-${i}` }, h("div", { class: "liquid", style: c ? `background:${c.hex}` : "" }), h("small", {}, c ? nice(c.name) : String(i + 1)));
+          }),
+        );
+      draw();
+      const pal = h("div", { class: "dyes" }, ...input.palette.map((c) => h("button", { class: "dye", testid: `dye-${c.name}`, onclick: () => { if (picked.length < input.length) { picked.push(c.name); draw(); } } }, h("span", { class: "sw", style: `background:${c.hex}` }), nice(c.name))));
+      return h(
+        "div",
+        { class: "widget colors" },
+        vials,
+        pal,
+        h("div", { class: "row" },
+          h("button", { class: "btn ghost", testid: "clear-answer", onclick: () => { picked = []; draw(); } }, "Empty"),
+          h("button", { class: "btn primary", testid: "submit-answer", onclick: () => picked.length === input.length && d.submit(picked.join(",")) }, "Seal the vials"),
+        ),
+      );
+    }
   }
 }

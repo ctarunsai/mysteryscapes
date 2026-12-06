@@ -45,8 +45,9 @@ export class World {
   invertY = false;
   /** A3 onboarding: fired (repeatedly; caller dedupes) when the player walks or looks around. */
   onActivity: ((what: "move" | "look") => void) | null = null;
-  private camPitch = 0.26;
-  private camDist = 3.2;
+  // phones (round 2): the camera sits further back and higher so the room reads on a small screen
+  private camPitch = matchMedia("(pointer: coarse)").matches ? 0.42 : 0.26;
+  private camDist = matchMedia("(pointer: coarse)").matches ? 4.3 : 3.2;
   private camPos = new THREE.Vector3();
   private camTarget = new THREE.Vector3();
   private closeup: Interactable | null = null;
@@ -234,6 +235,7 @@ export class World {
     return {
       pos: { x: this.pos.x, z: this.pos.z },
       yaw: this.yaw,
+      anim: this.me?.anim ?? null,
       prompt: this.prompt?.id ?? null,
       closeup: this.closeup?.id ?? null,
       closeupSettled: !!this.closeup && this.closeupT >= 1,

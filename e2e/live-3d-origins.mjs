@@ -37,5 +37,11 @@ if (code) {
   check((await ws(code, O3D)) === "open", "WebSocket from the 3D origin opens");
   check((await ws(code, EVIL)) !== "open", "WebSocket from an unknown origin is refused");
 }
+// clean up the probe rooms on production (admin token from the environment, never printed)
+if (process.env.ADMIN_TOKEN) {
+  let n = 0;
+  for (const r of [a, b]) if (r.body?.roomCode && (await fetch(`${SERVER}/api/rooms/${r.body.roomCode}`, { method: "DELETE", headers: { Authorization: `Bearer ${process.env.ADMIN_TOKEN}`, Origin: O3D } })).ok) n++;
+  log(`cleanup: ${n} probe room(s) closed`);
+}
 log(stats.failures ? `❌ ${stats.failures} origin check(s) failed` : "✅ origin checks passed");
 process.exit(stats.failures ? 1 : 0);

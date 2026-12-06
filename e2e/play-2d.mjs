@@ -10,6 +10,7 @@ import { chromium } from "playwright";
 import { join } from "node:path";
 import { deduceAnswer, getRoom, FLOOR_PLANS } from "../packages/game-core/src/index.ts";
 import { root, log, sleep, stats, check, startServer, view, waitView, shot, setShotDir, collectFacts } from "./lib.mjs";
+const lockoutState = { done: false };
 
 setShotDir(process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots"));
 const RES = process.env.E2E_RES ?? "1";
@@ -154,22 +155,27 @@ async function playRoom2d(pages, roomId, tag) {
         await solver.waitForSelector("[data-testid=closeup-wrong]", { timeout: 5000 }).then(() => check(true, `${tag}: wrong code shows “+15 s” stamp`), () => check(false, `${tag}: wrong-code stamp`));
         await shot(solver, `${tag}-07-wrong-code.png`);
         await sleep(400);
-        if (tag === "lighthouse") {
-          // two more wrong codes jam the lock for everyone (escalating lockout)
-          for (let k = 0; k < 2; k++) {
-            await sleep(1000);
-            await solver.fill("[data-testid=answer-digits]", wrong);
-            await solver.click("[data-testid=submit-answer]");
-          }
-          const jammed = await solver.waitForSelector("[data-testid=lockout]", { timeout: 5000 }).then(() => true, () => false);
-          const disabled = jammed && (await solver.$eval("[data-testid=submit-answer]", (b) => b.disabled));
-          check(jammed && disabled, `${tag}: 3 wrong codes jam the lock (countdown shown, submit disabled)`);
-          const lv = await view(pages[1]);
-          check(!!lv.run.lockedUntil, `${tag}: teammates get the same lock countdown`);
-          await shot(solver, `${tag}-07b-lockout.png`);
-          await sleep(5600);
-        }
       }
+    }
+    if (!lockoutState.done && pub.input.type === "digits") {
+      // R9: wrong codes up to 3 jam the lock for everyone (escalating lockout); runs on the first digit lock of the session
+      lockoutState.done = true;
+      const wrong = (answer === "0000" ? "1111" : "0000").slice(0, pub.input.length);
+      for (let k = i === 0 ? 1 : 0; k < 3; k++) {
+        await sleep(1000);
+        await solver.fill("[data-testid=answer-digits]", wrong);
+        await solver.click("[data-testid=submit-answer]");
+      }
+      const jammed = await solver.waitForSelector("[data-testid=lockout]", { timeout: 5000 }).then(() => true, () => false);
+      const disabled = jammed && (await solver.$eval("[data-testid=submit-answer]", (b) => b.disabled));
+      check(jammed && disabled, `${tag}: 3 wrong codes jam the ${pub.objectId} (countdown shown, submit disabled)`);
+      const lv = await view(pages[(i + 1) % pages.length]);
+      check(!!lv.run.lockedUntil, `${tag}: teammates get the same lock countdown`);
+      await shot(solver, `${tag}-07b-lockout.png`);
+      await waitView(pages[0], (v) => !v.run.lockedUntil || v.run.lockedUntil < v.serverNow, "lock released", 20000).catch(() => {});
+      await sleep(600);
+      const released = await solver.$eval("[data-testid=submit-answer]", (b) => !b.disabled).catch(() => false);
+      check(released, `${tag}: the jammed lock unlocks again after the countdown`);
     }
     await enterOnDevice(solver, pub, answer);
     await sleep(300);
