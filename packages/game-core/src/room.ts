@@ -427,9 +427,9 @@ function submit(s: RoomState, me: PlayerState, puzzleId: string, answer: string,
   if (s.phase !== "playing" || !pr || !puzzle) return fail("Not playing");
   if (puzzle.pub.id !== puzzleId) return fail("That puzzle is not active");
   if (ctx.now - me.lastSubmitAt < SUBMIT_COOLDOWN_MS) return fail("Too fast, take a breath");
-  me.lastSubmitAt = ctx.now;
   const guess = normalizeAnswer(puzzle.pub.kind, answer);
   if (guess !== puzzle.answer) {
+    me.lastSubmitAt = ctx.now; // brief cooldown after a wrong guess (anti brute-force)
     pr.wrongGuesses++;
     return ok([
       { to: "all", event: { e: "guess", playerId: me.id, puzzleId, correct: false } },

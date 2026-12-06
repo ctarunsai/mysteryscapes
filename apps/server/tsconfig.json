@@ -1,9 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "outDir": "./dist",
-    "rootDir": "./src",
-    "types": ["@cloudflare/workers-types"]
-  },
-  "include": ["src"]
+  "compilerOptions": { "noEmit": true, "lib": ["ES2022"], "types": ["node"] },
+  "include": ["src/session.ts", "src/node", "test"]
 }
