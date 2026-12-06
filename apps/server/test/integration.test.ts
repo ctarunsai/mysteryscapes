@@ -109,7 +109,7 @@ afterAll(async () => srv?.close());
 
 describe("HTTP API", () => {
   it("health, create room, room info, unknown room", async () => {
-    expect((await (await fetch(`${base()}/api/health`)).json()).ok).toBe(true);
+    expect(((await (await fetch(`${base()}/api/health`)).json()) as { ok: boolean }).ok).toBe(true);
     const code = await createRoom();
     expect(code).toMatch(/^[A-Z2-9]{5}$/);
     expect((await fetch(`${base()}/api/rooms/${code}`)).status).toBe(200);

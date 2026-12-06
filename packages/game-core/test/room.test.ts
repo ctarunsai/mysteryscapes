@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   toClientView, setConnected, expireDisconnected, getRoom, scoreRun, normalizeAnswer, RECONNECT_GRACE_MS,
-  WRONG_GUESS_PENALTY_SECONDS, START_HINT_TOKENS, MAX_AD_HINTS, addPlayer,
+  WRONG_GUESS_PENALTY_SECONDS, START_HINT_TOKENS, MAX_AD_HINTS, HINT_COIN_COST, addPlayer,
 } from "../src/index";
 import { lobbyWith, send, startedRoom, solveCurrentPuzzle } from "./helpers";
 
@@ -76,6 +76,13 @@ describe("playing", () => {
     const v = toClientView(s, "pl1", null, ctx.now).run!;
     expect(v.hints.length).toBe(3);
     expect(v.adHintsLeft).toBe(MAX_AD_HINTS - 1);
+    // coins alternative deducts from the wallet via an effect
+    const { s: s2, ctx: c2 } = startedRoom(2);
+    send(s2, "pl0", { type: "hint" }, c2);
+    send(s2, "pl0", { type: "hint" }, c2);
+    const bought = send(s2, "pl1", { type: "hint", viaCoins: true }, c2);
+    expect(bought.ok).toBe(true);
+    expect(bought.effects[0]).toMatchObject({ fx: "award", amount: -HINT_COIN_COST, profileId: "profile-1-xyz" });
     // hints never contain the answer
     expect(v.hints.join(" ")).not.toContain(s.progress!.run.puzzles[0].answer);
   });

@@ -18,7 +18,7 @@ export type ClientMessage =
   | { type: "move"; x: number; y: number }
   | { type: "inspect"; objectId: string }
   | { type: "submit"; puzzleId: string; answer: string }
-  | { type: "hint"; viaAd: boolean }
+  | { type: "hint"; viaAd?: boolean; viaCoins?: boolean }
   | { type: "chat"; text: string; quick?: boolean }
   | { type: "emote"; emote: string }
   | { type: "ping"; objectId: string }

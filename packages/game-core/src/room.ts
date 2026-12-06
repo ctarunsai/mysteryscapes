@@ -5,7 +5,7 @@ import type { RunRecord } from "./persistence";
 import { getRoom, ROOM_IDS, WORLD } from "./content/rooms";
 import { EMOTES, ROLES } from "./content/catalog";
 import { generateValidRun } from "./generator";
-import { MAX_AD_HINTS, START_HINT_TOKENS, WRONG_GUESS_PENALTY_SECONDS, bonusCoins, scoreRun } from "./scoring";
+import { HINT_COIN_COST, MAX_AD_HINTS, START_HINT_TOKENS, WRONG_GUESS_PENALTY_SECONDS, bonusCoins, scoreRun } from "./scoring";
 
 export const RECONNECT_GRACE_MS = { lobby: 20_000, playing: 90_000, results: 60_000 } as const;
 const CHAT_LIMIT = { count: 6, windowMs: 5_000 };
@@ -125,7 +125,7 @@ export function activePlayers(s: RoomState): PlayerState[] {
 export function addPlayer(
   s: RoomState,
   p: { id: string; token: string; profileId: string; customization: Customization },
-  now: number,
+  _now: number,
 ): Reply {
   if (s.phase !== "lobby") return fail("A run is already in progress in this room");
   if (activePlayers(s).length >= MAX_PLAYERS) return fail("Room is full (max 4 players)");
@@ -294,7 +294,7 @@ export function handleMessage(s: RoomState, playerId: string, msg: ClientMessage
     case "submit":
       return submit(s, me, msg.puzzleId, msg.answer, ctx);
     case "hint":
-      return hint(s, !!msg.viaAd);
+      return hint(s, me, msg.viaCoins ? "coins" : msg.viaAd ? "ad" : "token");
     case "chat": {
       const text = String(msg.text ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
       if (!text) return fail("Empty message");
@@ -486,21 +486,29 @@ function submit(s: RoomState, me: PlayerState, puzzleId: string, answer: string,
   return ok(events, effects);
 }
 
-function hint(s: RoomState, viaAd: boolean): Reply {
+/**
+ * Hints: 2 free tokens per run; when out, the hint modal offers a rewarded ad (max 2/run) OR buying a token with coins.
+ * For "coins" the host server must check the wallet balance before calling (the effect deducts it).
+ */
+function hint(s: RoomState, me: PlayerState, via: "token" | "ad" | "coins"): Reply {
   const pr = s.progress;
   const puzzle = currentPuzzle(s);
   if (s.phase !== "playing" || !pr || !puzzle) return fail("Not playing");
   const revealed = pr.revealed[puzzle.pub.id] ?? [];
   if (revealed.length >= puzzle.hints.length) return fail("No more hints for this puzzle");
-  if (viaAd) {
+  const effects: Effect[] = [];
+  if (via === "ad") {
     if (pr.adHintsUsed >= MAX_AD_HINTS) return fail("No more ad hints this run");
     pr.adHintsUsed++;
     pr.hintTokens++;
+  } else if (via === "coins") {
+    pr.hintTokens++;
+    effects.push({ fx: "award", profileId: me.profileId, amount: -HINT_COIN_COST, reason: "hint_purchase" });
   }
   if (pr.hintTokens <= 0) return fail("No hint tokens left. Watch an ad for one more?");
   pr.hintTokens--;
   pr.hintsUsed++;
   const text = renderHint(s, puzzle.fragments, puzzle.hints[revealed.length]);
   pr.revealed[puzzle.pub.id] = [...revealed, text];
-  return ok([{ to: "all", event: { e: "hint", text } }]);
+  return ok([{ to: "all", event: { e: "hint", text } }], effects);
 }

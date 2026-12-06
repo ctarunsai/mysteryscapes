@@ -1,6 +1,8 @@
 export const WRONG_GUESS_PENALTY_SECONDS = 15;
 export const START_HINT_TOKENS = 2;
 export const MAX_AD_HINTS = 2;
+/** Alternative to watching an ad: buy one hint token with coins (server-checked against the wallet). */
+export const HINT_COIN_COST = 15;
 export const BONUS_COIN_MULTIPLIER = 0.5;
 
 export interface ScoreInput {

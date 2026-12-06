@@ -4,7 +4,7 @@
  * so the rules live in @mysteryscapes/game-core and this file only does I/O plumbing.
  */
 import {
-  addPlayer, createRoom, expireDisconnected, findByToken, handleMessage, isValidProfileId, MAX_MESSAGE_BYTES,
+  HINT_COIN_COST, addPlayer, createRoom, expireDisconnected, findByToken, handleMessage, isValidProfileId, MAX_MESSAGE_BYTES,
   PROTOCOL_VERSION, removePlayer, sanitizeCustomization, setConnected, toClientView,
   type ClientMessage, type Effect, type Outgoing, type ProfileStore, type Reply, type RoomState, type ServerMessage, type Wallet,
 } from "@mysteryscapes/game-core";
@@ -212,6 +212,10 @@ export class RoomSession {
       this.sendTo(conn, { type: "event", event: { e: "purchase", ok: res.ok, itemId: String(msg.itemId), error: res.ok ? undefined : res.error } });
       this.broadcastState();
       return;
+    }
+    if (msg.type === "hint" && msg.viaCoins) {
+      const w = await this.loadWallet(me.profileId);
+      if (w.coins < HINT_COIN_COST) return this.error(conn, "rejected", `A hint costs ${HINT_COIN_COST} coins`);
     }
     if (msg.type === "leave") {
       const r = removePlayer(this.state, pid);
