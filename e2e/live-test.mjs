@@ -255,7 +255,7 @@ async function main() {
     await playRoom([a1.page, a2.page], "study", "A·Study (2p)", {
       0: async (pub, perPlayer) => {
         record("A·Study: private clues differ per player", perPlayer[0].join() !== perPlayer[1].join() && perPlayer.every((c) => c.length > 0), perPlayer.map((c) => c.length).join(" / ") + " clues");
-        for (let i = 0; i < 3; i++) chatMs.push(await chatLatency(a2, a1, `live chat ${i} ${Date.now()}`));
+        for (let i = 0; i < 3; i++) chatMs.push(await chatLatency(a2, a1, `live chat ${i} ${Date.now().toString(36)}`));
         await a1.page.click("[data-testid=emote-2]");
         await a1.page.keyboard.down("Shift");
         await clickCanvasObject(a1.page, "study", getRoom("study").devices[pub.kind]);

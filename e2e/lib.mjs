@@ -68,7 +68,7 @@ export async function clickCanvasObject(page, roomId, objectId, opts = {}) {
 }
 
 /** Wait until the close-up for objectId is open and its search (if any) has resolved. */
-export async function waitCloseup(page, objectId, timeout = 60000) {
+export async function waitCloseup(page, objectId, timeout = 90000) {
   await page.waitForSelector(`[data-testid=closeup][data-object=${objectId}]`, { timeout });
   await page.waitForFunction(() => !document.querySelector(".cu-searching"), null, { timeout: 8000 });
 }

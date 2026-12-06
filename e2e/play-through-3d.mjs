@@ -12,6 +12,7 @@ import { chromium } from "playwright";
 import { deduceAnswer, getRoom } from "../packages/game-core/src/index.ts";
 import { root, sleep, log, check, stats } from "./lib.mjs";
 
+const RUN_STARTED = Date.now();
 const OUT = process.env.SCREENSHOT_DIR ?? "/workspace/mysteryscapes-artifacts/3d";
 mkdirSync(OUT, { recursive: true });
 const Q = process.env.Q ?? "low"; // swiftshader is CPU-only; low keeps the run fast. Shots at medium are taken separately.
@@ -294,4 +295,15 @@ for (const e of errors.slice(0, 10)) log("   ", e);
 writeFileSync(join(OUT, "e2e-result.json"), JSON.stringify({ failures: stats.failures, ms: Date.now() - t0, errors }, null, 2));
 log(stats.failures ? `❌ ${stats.failures} check(s) failed` : `✅ all 3D checks passed in ${Math.round((Date.now() - t0) / 1000)} s`);
 await browser.close();
+// live runs: remove this run's test feedback (headless-browser entries + reports naming our room) and close the room on production
+if (process.env.BASE_URL && process.env.ADMIN_TOKEN) {
+  const api = (process.env.SERVER_URL ?? "https://mysteryscapes-server.ctarunsai.workers.dev").replace(/\/$/, "");
+  const auth = { Authorization: `Bearer ${process.env.ADMIN_TOKEN}` };
+  const list = await fetch(`${api}/api/feedback?limit=200&since=${RUN_STARTED - 60_000}`, { headers: auth }).then((r) => r.json()).catch(() => ({}));
+  const items = (Array.isArray(list) ? list : list.items ?? list.feedback ?? []).filter((e) => /HeadlessChrome/.test(e.userAgent ?? "") || JSON.stringify(e).includes(lobby.roomCode));
+  let fb = 0;
+  for (const e of items) if ((await fetch(`${api}/api/feedback/${e.id}`, { method: "DELETE", headers: auth }).catch(() => null))?.ok) fb++;
+  const room = (await fetch(`${api}/api/rooms/${lobby.roomCode}`, { method: "DELETE", headers: auth }).catch(() => null))?.status;
+  log(`cleanup: removed ${fb}/${items.length} test feedback entries; room ${lobby.roomCode} close -> ${room}`);
+}
 process.exit(stats.failures ? 1 : 0);

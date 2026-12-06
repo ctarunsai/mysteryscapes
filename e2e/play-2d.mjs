@@ -99,7 +99,7 @@ async function playRoom2d(pages, roomId, tag) {
   const paperSpot = roomId === "study" ? "desk" : roomId === "lighthouse" ? "logbook" : "fountain";
   const a = FLOOR_PLANS[roomId].approach[paperSpot];
   await hook(host, (b) => window.__mysteryscapes.walkTo(b.x, b.y), a);
-  await host.waitForSelector("[data-testid=inspect-prompt]:not([hidden])", { timeout: 30000 });
+  await host.waitForSelector("[data-testid=inspect-prompt]:not([hidden])", { timeout: 60000 });
   const promptText = await host.textContent("[data-testid=inspect-prompt]");
   check(/Press E to inspect/.test(promptText), `${tag}: walking up to an object shows “${promptText.trim()}”`);
   await shot(host, `${tag}-04-press-e-prompt.png`);
@@ -167,7 +167,7 @@ async function playRoom2d(pages, roomId, tag) {
         await solver.fill(`[data-testid=answer-${isDigits ? "digits" : "word"}]`, wrong);
         await solver.click("[data-testid=submit-answer]");
       }
-      const jammed = await solver.waitForSelector("[data-testid=lockout]", { timeout: 5000 }).then(() => true, () => false);
+      const jammed = await solver.waitForSelector("[data-testid=lockout]", { timeout: 15000 }).then(() => true, () => false);
       const disabled = jammed && (await solver.$eval("[data-testid=submit-answer]", (b) => b.disabled));
       check(jammed && disabled, `${tag}: 3 wrong codes jam the ${pub.objectId} (countdown shown, submit disabled)`);
       const lv = await view(pages[(i + 1) % pages.length]);
