@@ -164,6 +164,9 @@ export class RoomScene extends Phaser.Scene {
     this.moodTimers.forEach((t) => t.remove());
     this.moodTimers = [];
     this.chars.forEach((c) => c.destroy());
+    this.marks.forEach((m) => m.destroy());
+    this.marks = [];
+    this.marksSig = "";
     this.chars.clear();
     this.me = null;
     this.path = [];
@@ -292,9 +295,12 @@ export class RoomScene extends Phaser.Scene {
         this.chars.set(p.id, c);
         if (isMe) this.me = c;
       }
-      c.setName(p.customization.name + (p.connected ? "" : " · offline"), color);
-      c.base.setAlpha(p.connected ? 1 : 0.45);
-      c.tint.setAlpha(p.connected ? 1 : 0.45);
+      // Playtest 1: a hidden tab / dropped socket keeps the seat; show the teammate dimmed with a zzz, never remove them.
+      const away = p.away ?? !p.connected;
+      c.away = away;
+      c.setName(p.customization.name + (away ? " 💤 away" : ""), color);
+      c.base.setAlpha(away ? 0.45 : 1);
+      c.tint.setAlpha(away ? 0.45 : 1);
       if (!isMe) {
         // authoritative state only when we have no fresh relay samples (e.g. right after joining or reconnect)
         const fresh = now - (this.lastRemoteSeen.get(p.id) ?? 0) < 1500;
@@ -563,9 +569,62 @@ export class RoomScene extends Phaser.Scene {
     this.tweens.add({ targets: g, alpha: 0, duration: 700, onComplete: () => g.destroy() });
   }
 
+  /* ---------------- playtest 1: clue discovery marks ---------------- */
+  private marks: Phaser.GameObjects.GameObject[] = [];
+  private marksSig = "";
+  private glintIds: string[] = [];
+
+  /**
+   * Gentle glint on spots that hold one of MY unfound clues (the server only sends these after a delay or a hint),
+   * and a small tick on spots I already searched for the current lock.
+   */
+  setSpotMarks(glint: string[], searchedByMe: string[]): void {
+    if (!this.layout) return;
+    const sig = `${this.roomId}|${glint.join()}|${searchedByMe.join()}`;
+    if (sig === this.marksSig) return;
+    this.marksSig = sig;
+    this.glintIds = [...glint];
+    this.marks.forEach((m) => m.destroy());
+    this.marks = [];
+    const calm = document.documentElement.classList.contains("reduced-motion");
+    for (const id of searchedByMe) {
+      const poly = this.layout.hotspots[id];
+      if (!poly || glint.includes(id)) continue;
+      const top = poly.reduce((a, p) => (p[1] < a[1] ? p : a), poly[0]);
+      const c = centroid(poly);
+      const t = this.add.text(c.x, Math.max(14, top[1] - 4), "✓", { fontSize: "15px", fontStyle: "bold", color: "#f4e7c8", stroke: "#2a1d10", strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(24_000).setAlpha(0.85).setResolution(3);
+      this.marks.push(t);
+    }
+    for (const id of glint) {
+      const poly = this.layout.hotspots[id];
+      if (!poly) continue;
+      const c = centroid(poly);
+      const pts = poly.map(([x, y]) => new Phaser.Geom.Point(x, y));
+      const shape = this.add.graphics().setDepth(23_999).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+      shape.fillStyle(0xffd77a, 0.16).fillPoints(pts, true);
+      shape.lineStyle(2, 0xffe7a8, 0.75).strokePoints(pts, true);
+      const halo = this.add.image(c.x, c.y, "glow").setTint(0xffe7a8).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(150, 150).setAlpha(0).setDepth(24_000);
+      const star = this.add.text(c.x, c.y, "✦", { fontSize: "30px", color: "#fff6d6", stroke: "#7a5414", strokeThickness: 3 }).setOrigin(0.5).setDepth(24_001).setAlpha(0).setResolution(3);
+      this.marks.push(shape, halo, star);
+      // fade in slowly so it reads as a discovery nudge, not a flashing arrow
+      this.tweens.add({ targets: [halo, star], alpha: { from: 0, to: 0.95 }, duration: 1800 });
+      this.tweens.add({ targets: shape, alpha: { from: 0, to: 1 }, duration: 1800 });
+      if (!calm) this.tweens.add({ targets: shape, alpha: { from: 1, to: 0.35 }, duration: 1400, yoyo: true, repeat: -1, delay: 1800, ease: "Sine.easeInOut" });
+      if (!calm) {
+        this.tweens.add({ targets: halo, scale: { from: halo.scale * 0.8, to: halo.scale * 1.15 }, alpha: { from: 0.35, to: 0.75 }, duration: 1400, yoyo: true, repeat: -1, delay: 1800, ease: "Sine.easeInOut" });
+        this.tweens.add({ targets: star, angle: 360, duration: 6000, repeat: -1 });
+      }
+    }
+  }
+
+  /** Test hook: spot marks currently drawn. */
+  get glinting(): string[] {
+    return [...this.glintIds];
+  }
+
   /** Test hook: screen positions of characters (for e2e). */
-  debugState(): { id: string; x: number; y: number; anim: string; facing: string }[] {
-    return [...this.chars.values()].map((c) => ({ id: c.id, x: c.x, y: c.y, anim: c.anim, facing: c.facing }));
+  debugState(): { id: string; x: number; y: number; anim: string; facing: string; away: boolean; alpha: number }[] {
+    return [...this.chars.values()].map((c) => ({ id: c.id, x: c.x, y: c.y, anim: c.anim, facing: c.facing, away: c.away, alpha: c.base.alpha }));
   }
 
   get nearObject(): string | null {

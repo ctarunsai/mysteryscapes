@@ -34,6 +34,13 @@ export class App {
   private conn: Connection | null = null;
   private view: ClientView | null = null;
   private clockSkew = 0;
+  /** Playtest 1: empty searches in a row, pending glint resync, split-clues tip state. */
+  private emptySearches = 0;
+  private glintTimer = 0;
+  private glintFor = 0;
+  private splitTipShownRun = "";
+  private splitTip: HTMLElement | null = null;
+  private lastClueLock = "";
   private screen: Screen | null = null;
   private root: HTMLElement;
   private toastBox = h("div", { class: "toasts", testid: "toasts" });
@@ -272,7 +279,12 @@ export class App {
           this.closeup.found = e.found;
           this.refreshCloseup(true);
         }
+        if (!e.found.length && this.world?.room?.interactables.get(e.objectId)?.kind === "hiding") {
+          this.emptySearches++;
+          if (this.emptySearches >= 3) this.showSplitTip(true);
+        }
         if (e.found.length) {
+          this.emptySearches = 0;
           audio.sparkle();
           buzz("clue");
         }
@@ -619,7 +631,7 @@ export class App {
           h("img", { src: `${BASE}assets/images/characters/${BODY_PREVIEW[p.customization.body] ?? "casual-walker"}.webp`, alt: "" }),
           h("div", { class: "pname" }, p.customization.name, p.isHost ? " 👑" : "", p.id === v.you ? " (you)" : ""),
           h("div", { class: "prole" }, ROLES.find((r) => r.id === p.role)?.name ?? p.role),
-          h("div", { class: "pready" }, !p.connected ? "reconnecting…" : p.ready ? "✔ Ready" : "Not ready"),
+          h("div", { class: "pready" }, !p.connected ? "💤 reconnecting…" : p.away ? "💤 away" : p.ready ? "✔ Ready" : "Not ready"),
         ),
       ),
       ...Array.from({ length: MAX_PLAYERS - v.players.length }, () => h("div", { class: "player-card empty" }, "Waiting for a friend…")),
@@ -772,6 +784,7 @@ export class App {
     this.lastPuzzleObject = curObj;
     void this.world?.syncPlayers(v);
     this.world?.setSearched(new Set(run.searched.filter((s) => s.by.includes(v.you)).map((s) => s.objectId)));
+    this.paintClueDiscovery(v);
     this.renderHud();
     this.renderDrawer();
     this.refreshCloseup(false);
@@ -1036,7 +1049,7 @@ export class App {
     const q = this.engine?.quality ?? "medium";
     hud.replaceChildren(
       h("div", { class: "hud-left" }, h("div", { class: "hud-room" }, room.name), h("div", { class: "locks-mini", testid: "puzzle-progress" }, ...Array.from({ length: run.puzzleCount }, (_, i) => h("span", { class: i < run.solved.length ? "open" : i === run.puzzleIndex ? "cur" : "" }, i < run.solved.length ? "🔓" : "🔒")), h("span", { class: "muted" }, ` Lock ${Math.min(run.puzzleIndex + 1, run.puzzleCount)}/${run.puzzleCount}`)),
-        run.current ? h("button", { class: "objective", testid: "objective", title: "Walk there", onclick: () => run.current && this.world?.walkTo(run.current.objectId) }, h("b", {}, run.current.title), ` · ${this.world?.room?.interactables.get(run.current.objectId)?.label ?? room.objects.find((o) => o.id === run.current?.objectId)?.label ?? ""}`) : ""),
+        run.current ? h("button", { class: "objective", testid: "objective", title: "Walk there", onclick: () => run.current && this.world?.walkTo(run.current.objectId) }, h("b", {}, run.current.title), ` · ${this.world?.room?.interactables.get(run.current.objectId)?.label ?? room.objects.find((o) => o.id === run.current?.objectId)?.label ?? ""}`) : "", this.clueCountChip(v)),
       h("div", { class: "hud-mid" }, h("span", { class: "timer", testid: "timer" }), h("span", { class: "muted small" }, `target ${fmtTime(run.targetSeconds)}`)),
       h(
         "div",
@@ -1050,6 +1063,75 @@ export class App {
       ),
     );
     this.updateTimer();
+  }
+
+  /* ---------------- playtest 1: clue discovery ---------------- */
+  private clueCountChip(v: ClientView): HTMLElement {
+    const cc = v.run?.myClueCount;
+    if (!cc) return h("span", {});
+    if (cc.total === 0) return h("div", { class: "clue-count none", testid: "clue-count", title: "Your teammates hold this lock's clues" }, "🔎 No clues for you this lock: ask your team");
+    const done = cc.found >= cc.total;
+    return h(
+      "div",
+      { class: `clue-count${done ? " done" : ""}`, testid: "clue-count", "data-found": String(cc.found), "data-total": String(cc.total), title: "Clues only you can find. Teammates have different ones." },
+      `🔎 Clues for you: ${cc.found} of ${cc.total} found`,
+    );
+  }
+
+  private paintClueDiscovery(v: ClientView): void {
+    const run = v.run;
+    if (!run) return;
+    if (run.current && run.current.id !== this.lastClueLock) {
+      this.lastClueLock = run.current.id;
+      this.emptySearches = 0;
+    }
+    this.world?.setGlint(new Set(run.glint ?? []));
+    if (run.glintAt && !run.glint && run.glintAt !== this.glintFor) {
+      this.glintFor = run.glintAt;
+      window.clearTimeout(this.glintTimer);
+      const wait = Math.max(250, run.glintAt - (Date.now() + this.clockSkew) + 300);
+      this.glintTimer = window.setTimeout(() => this.conn?.send({ type: "sync" }), wait);
+    }
+    if (run.puzzleIndex === 0 && this.splitTipShownRun !== run.runId) this.showSplitTip(false);
+  }
+
+  private showSplitTip(afterEmpty: boolean): void {
+    const run = this.view?.run;
+    const host = this.play.hud?.parentElement;
+    if (!run || this.splitTip || !host) return;
+    const KEY = "mysteryscapes3d.splittip.v1";
+    let seen = false;
+    try {
+      seen = localStorage.getItem(KEY) === "1";
+    } catch {
+      /* private mode */
+    }
+    if (!afterEmpty && seen) {
+      this.splitTipShownRun = run.runId;
+      return;
+    }
+    if (afterEmpty && this.splitTipShownRun === run.runId + ":empty") return;
+    this.splitTipShownRun = afterEmpty ? run.runId + ":empty" : run.runId;
+    try {
+      localStorage.setItem(KEY, "1");
+    } catch {
+      /* private mode */
+    }
+    const close = () => {
+      tip.remove();
+      this.splitTip = null;
+    };
+    const tip = h(
+      "div",
+      { class: "split-tip", testid: "split-tip", role: "note" },
+      h("b", {}, afterEmpty ? "Nothing yet? That's normal." : "Clues are split between you"),
+      h("p", {}, "Each detective finds different notes, and only you can read yours. Search different spots, then talk: put your clues together to crack the lock."),
+      h("p", { class: "muted small" }, "Spots that hold one of your clues glint gold if you're stuck for a while."),
+      h("button", { class: "btn small", testid: "split-tip-ok", onclick: close }, "Got it"),
+    );
+    this.splitTip = tip;
+    host.append(tip);
+    window.setTimeout(() => this.splitTip === tip && close(), 20_000);
   }
 
   private updateTimer(): void {
@@ -1112,7 +1194,7 @@ export class App {
     } else if (this.tab === "team") {
       const searched = new Map(run.searched.map((s) => [s.objectId, s.by]));
       body.replaceChildren(
-        h("div", { class: "team" }, ...v.players.filter((p) => !p.left).map((p) => h("div", { class: `team-row${p.connected ? "" : " offline"}`, style: `--pc:${colorHex(p.customization.color)}` }, h("span", { class: "dot" }), h("b", {}, p.customization.name, p.id === v.you ? " (you)" : ""), h("small", {}, ROLES.find((r) => r.id === p.role)?.name ?? ""), h("span", { class: "muted small" }, !p.connected ? "reconnecting…" : p.inspecting ? `🔍 ${label(p.inspecting)}` : "exploring")))),
+        h("div", { class: "team" }, ...v.players.filter((p) => !p.left).map((p) => h("div", { class: `team-row${p.connected ? "" : " offline"}`, style: `--pc:${colorHex(p.customization.color)}` }, h("span", { class: "dot" }), h("b", {}, p.customization.name, p.id === v.you ? " (you)" : ""), h("small", {}, ROLES.find((r) => r.id === p.role)?.name ?? ""), h("span", { class: "muted small" }, !p.connected ? "💤 reconnecting…" : p.away ? "💤 away" : p.inspecting ? `🔍 ${label(p.inspecting)}` : "exploring")))),
         h("h4", {}, "Searched so far"),
         h(
           "div",

@@ -309,9 +309,11 @@ export class Closeup {
         " Only you can see it, so read it out to your team. It's also saved in your notebook.",
       );
     } else {
-      if (id !== "desk" && id !== "logbook") this.canvas.append(at([480, 470], "cu-empty-card", { testid: "closeup-empty" }, empty));
-      else this.canvas.append(h("span", { testid: "closeup-empty", class: "sr" }, empty));
-      this.setCaption(h("i", {}, empty));
+      // Playtest 1: say plainly that an empty spot is normal in a co-op room
+      const split = "Clues are split between you: a teammate may find something here.";
+      if (id !== "desk" && id !== "logbook") this.canvas.append(at([480, 470], "cu-empty-card", { testid: "closeup-empty" }, empty, h("small", { class: "cu-empty-split", testid: "closeup-empty-split" }, split)));
+      else this.canvas.append(h("span", { testid: "closeup-empty", class: "sr" }, empty, " ", split));
+      this.setCaption(id !== "desk" && id !== "logbook" ? h("i", {}, "Try other spots, and ask your team what they found.") : h("span", {}, h("i", {}, empty), " ", h("b", { class: "cu-split-cap" }, split)));
     }
   }
 

@@ -36,7 +36,10 @@ export function closeupPanel(d: CloseupDeps): HTMLElement {
         h("p", { class: "muted small" }, "Only you can read this. Tell your team in chat — they hold the other pieces."),
       );
     } else {
-      wrap.append(h("p", { class: "empty-search", testid: "closeup-empty" }, "Nothing here for you right now."), h("p", { class: "muted small" }, "Clues are split between players. A teammate may find something here that you can't."));
+      wrap.append(
+        h("p", { class: "empty-search", testid: "closeup-empty" }, "Nothing for you here — a teammate may find something."),
+        h("p", { class: "muted small", testid: "closeup-empty-split" }, "Clues are split between players. Try other spots, and ask your team what they found."),
+      );
     }
     if (searchers.length) wrap.append(h("p", { class: "muted small" }, `Also searched by ${searchers.join(", ")}.`));
     return wrap;

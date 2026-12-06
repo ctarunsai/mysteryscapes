@@ -4,7 +4,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { applyEscape, applyPurchase, reportToFeedback, type EscapeInfo, type EscapeResult, type FeedbackEntry, type Profile, type ProfileStore, type PurchaseResult, type RoomState, type RunRecord } from "@mysteryscapes/game-core";
-import { RoomSession, isRoomCode, makeRoomCode, type Conn } from "../session";
+import { HEARTBEAT, HEARTBEAT_ACK, RoomSession, isRoomCode, makeRoomCode, type Conn } from "../session";
 import { corsHeaders, isOriginAllowed, parseAllowList } from "../origin";
 import { roomCreationLimiters, takeAll } from "../security";
 import { FEEDBACK_MAX_BODY, acceptFeedback, adminAuthorized, feedbackLimiters, type FeedbackStore } from "../feedback";
@@ -140,6 +140,12 @@ export class RoomDO extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    // Playtest 1: answer client heartbeats at the edge so hibernated rooms stay asleep (and sockets stay warm).
+    try {
+      ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(HEARTBEAT, HEARTBEAT_ACK));
+    } catch {
+      /* older runtimes / tests without auto-response */
+    }
     ctx.blockConcurrencyWhile(async () => {
       const code = await ctx.storage.get<string>("code");
       if (!code) return;

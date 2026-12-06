@@ -143,6 +143,34 @@ export class Character {
     if (this.hat) this.root.add(this.hat);
   }
 
+  /** Playtest 1: teammate is away (tab hidden / connection dropped): ghosted body + zzz badge, never hidden. */
+  away = false;
+  setAway(away: boolean): void {
+    if (away === this.away) return;
+    this.away = away;
+    const el = this.label.element as HTMLElement;
+    el.classList.toggle("away", away);
+    el.dataset.away = away ? "1" : "0";
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m === this.ring) return;
+      if (!m.userData.ownMats) {
+        // clone once so dimming one character never touches shared materials
+        m.material = Array.isArray(m.material) ? m.material.map((x) => x.clone()) : m.material.clone();
+        m.userData.ownMats = true;
+      }
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        if (mat.userData.baseOpacity === undefined) {
+          mat.userData.baseOpacity = mat.opacity;
+          mat.userData.baseTransparent = mat.transparent;
+        }
+        mat.transparent = away || mat.userData.baseTransparent === true;
+        mat.opacity = away ? 0.4 : mat.userData.baseOpacity;
+        mat.needsUpdate = true;
+      }
+    });
+  }
+
   setInspecting(label: string | null): void {
     this.badgeEl.textContent = label ? `🔍 ${label}` : "";
     this.badgeEl.classList.toggle("on", !!label);

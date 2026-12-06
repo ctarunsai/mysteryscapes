@@ -1,0 +1,19 @@
+# Playtest-1 fix notes (Karthik feedback)
+- 22:50 IST worktree created from origin/main 80ac75e
+- feedback store: 5 entries total, all automated tests (latest 16:32 IST). Nothing from Karthik around 21:41 IST. wrangler tail is live-only so can't see past logs.
+- 22:57 probes vs LIVE: idle lobby websockets (no traffic) stayed open >5 min (no Cloudflare idle close); 2D guest page frozen 150 s via CDP: host still sees guest connected, 2 chars, resumes fine. So freeze alone doesn't evict on 2D.
+- 23:00 commit: core/server changes (grace 2/5/3 min, presence away, rejoin own seat mid-run, hb auto-response, sync msg, myClueCount/glintAt/glint) + core tests pass
+- 23:01 commit: client Connection rewrite (both) + away rendering 2D/3D
+- 23:03 commit: 2D clue discovery UI
+- 23:03 commit: 2D clue discovery UI; lint clean
+- 23:04 commit: 3D clue discovery UI
+- 23:06 e2e/playtest1.mjs written (MODE=2d|3d); running 2d
+- 23:11 2D playtest1 e2e PASSED (offline 100 s kept seat; resume 268 ms; glint plant,portrait; empty-spot line; counter 1/2). 3D running.
+- 23:15 main CI 47678043534 passed; Deploy 47680552963 passed (80ac75e). Waiting for R2 live results before merging.
+- 23:18 FOUND pre-existing 3D bug: hiding-spot sparkles + pings pinned to top-left (animation transform overrode CSS2D transform) -> fixed with inner element. 3D pt1 PASSED earlier; rerunning for visuals.
+- 23:19 pushed fix/playtest-1 (CI now also runs test:e2e:playtest1)
+- 23:20 parent: round 2 settled; origin/main 80ac75e already an ancestor of the branch (no merge needed).
+- 23:25 3D pt1 rerun PASSED; glint now visible on the object. Running play-2d, mobile-2d, play-through-3d locally.
+- 23:49 local play-2d: all study checks passed, then a ~6 min BOX STALL (30 s timeout fired after 6 min); after it the pages hit the 50 s dead-socket rule and reconnected, closing the solver's close-up. Changed: probe with hb before dropping. Rebuilding + rerunning e2e.
+- 00:03 branch CI 47681509919 PASSED (incl. playtest1 2D e2e). Earlier local chain (pre-probe build): mobile-2d PASSED; 3D play-through all passed except the known 'Lighthouse Shift jog remote anim' flake (same as R2 live). New chain running on probe build.
+- 00:10 local play-2d rerun (probe build): Study passed; Lighthouse 'ropes close-up did not open' after a 90 s wait that took 436 s while the trail shows the close-up open+visible => box stall, test-host issue (noted). Relying on branch CI for the full suite.

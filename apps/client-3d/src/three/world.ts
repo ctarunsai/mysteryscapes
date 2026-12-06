@@ -103,6 +103,9 @@ export class World {
       const el = document.createElement("div");
       el.className = "sparkle";
       el.dataset.testid = `sparkle-${id}`;
+      // Playtest 1 fix: CSS2DRenderer positions the OUTER element with an inline transform; a CSS animation on that
+      // same element overrode it and pinned every sparkle to the top-left corner. Animate an inner element instead.
+      el.append(document.createElement("i"));
       const o = new CSS2DObject(el);
       o.position.copy(it.anchor);
       room.scene.add(o);
@@ -131,7 +134,9 @@ export class World {
         }
         existing.setCustomization(p.customization, isMe);
         existing.setInspecting(isMe ? null : this.labelFor(p.inspecting ?? null));
-        existing.root.visible = p.connected || isMe;
+        // Playtest 1: never hide a teammate because their socket dropped or their tab is hidden; ghost them instead.
+        existing.root.visible = true;
+        if (!isMe) existing.setAway(p.away ?? !p.connected);
         continue;
       }
       if (this.loadingChars.has(p.id)) continue;
@@ -150,7 +155,8 @@ export class World {
         buf.push(p.pose3d ?? { x: spawn.x, z: spawn.z, ry: Math.PI, anim: "idle" });
         this.remotes.set(p.id, { ch, buf });
         ch.setInspecting(this.labelFor(p.inspecting ?? null));
-        ch.root.visible = p.connected;
+        ch.root.visible = true;
+        ch.setAway(p.away ?? !p.connected);
       }
     }
   }
@@ -176,9 +182,12 @@ export class World {
     const it = this.room?.interactables.get(objectId);
     if (!it || !this.room) return;
     const el = document.createElement("div");
-    el.className = "ping";
+    el.className = "ping-anchor";
+    const inner = document.createElement("div");
+    inner.className = "ping";
+    el.append(inner);
     el.style.setProperty("--pc", color);
-    el.textContent = "❗";
+    inner.textContent = "❗";
     const o = new CSS2DObject(el);
     o.position.copy(it.anchor).add(new THREE.Vector3(0, 0.35, 0));
     this.room.scene.add(o);
@@ -188,9 +197,22 @@ export class World {
     }, 3000);
   }
 
-  /** Hiding spots I already searched for the current lock lose their sparkle. */
+  /** Hiding spots I already searched for the current lock swap their sparkle for a small tick. */
   setSearched(mine: Set<string>): void {
     for (const [id, o] of this.sparkles) o.element.classList.toggle("done", mine.has(id));
+  }
+
+  /** Playtest 1: spots holding one of MY unfound clues (sent by the server only after a delay or a hint) glint gold. */
+  setGlint(ids: Set<string>): void {
+    for (const [id, o] of this.sparkles) {
+      o.element.classList.toggle("mine", ids.has(id));
+      if (ids.has(id)) o.element.classList.remove("done");
+    }
+  }
+
+  /** Test hook. */
+  get glinting(): string[] {
+    return [...this.sparkles].filter(([, o]) => o.element.classList.contains("mine")).map(([id]) => id);
   }
 
   /* ---------------- close-ups ---------------- */
@@ -239,7 +261,8 @@ export class World {
       prompt: this.prompt?.id ?? null,
       closeup: this.closeup?.id ?? null,
       closeupSettled: !!this.closeup && this.closeupT >= 1,
-      remotes: [...this.remotes.entries()].map(([id, r]) => ({ id, x: r.ch.root.position.x, z: r.ch.root.position.z, visible: r.ch.root.visible, anim: r.ch.anim })),
+      glinting: this.glinting,
+      remotes: [...this.remotes.entries()].map(([id, r]) => ({ id, x: r.ch.root.position.x, z: r.ch.root.position.z, visible: r.ch.root.visible, away: r.ch.away, anim: r.ch.anim })),
       stats: this.engine.stats,
       cam: { p: this.engine.camera.position.toArray().map((n) => +n.toFixed(2)), t: this.camTarget.toArray().map((n) => +n.toFixed(2)) },
       quality: this.engine.quality,

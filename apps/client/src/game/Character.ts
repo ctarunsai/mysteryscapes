@@ -60,6 +60,9 @@ export class Character {
     this.play();
   }
 
+  /** Playtest 1: teammate's tab is hidden or their connection dropped (seat kept). */
+  away = false;
+
   setName(name: string, color: number): void {
     this.tagText.setText(name);
     this.tagDot.setFillStyle(color);

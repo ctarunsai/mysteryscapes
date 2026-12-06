@@ -50,6 +50,10 @@ export type ClientMessage =
   | { type: "report"; playerId: string; reason: string }
   /** v3: the first-run tutorial was completed/skipped (saved on the profile). */
   | { type: "tutorial_done" }
+  /** Playtest 1: the tab/app was hidden (away) or shown again. Teammates see a dimmed "away" badge. */
+  | { type: "presence"; away: boolean }
+  /** Playtest 1: ask for a fresh personal state (after returning to the tab, or when the clue glint is due). */
+  | { type: "sync" }
   | { type: "leave" };
 
 export interface ViewPlayer {
@@ -67,6 +71,8 @@ export interface ViewPlayer {
   /** Last 3D pose (optional: only 3D clients send it). */
   pose3d?: Pose | null;
   inspecting?: string | null;
+  /** Playtest 1: tab/app hidden or connection lost; the seat is kept, clients dim the avatar with a zzz badge. */
+  away?: boolean;
 }
 
 export interface ViewClue {
@@ -98,6 +104,12 @@ export interface ViewRun {
   adHintsLeft: number;
   hints: string[]; // revealed hints for the current puzzle
   searched: { objectId: string; by: string[] }[];
+  /** Playtest 1: how many clues for the CURRENT lock are yours, and how many of those you found. Your own info only. */
+  myClueCount?: { found: number; total: number };
+  /** Playtest 1: server time when your own unfound clue spots start to glint (absent when you have none left). */
+  glintAt?: number;
+  /** Playtest 1: object ids of YOUR unfound clues for this lock; only sent once glintAt has passed. Never teammates' spots. */
+  glint?: string[];
   /** v2: server time until which the current device is locked after repeated wrong codes (team-wide). */
   lockedUntil?: number;
   /** v2: wrong codes on the current puzzle (drives the lockout warning). */
