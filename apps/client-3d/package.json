@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "assets": "node scripts/fetch-assets.mjs",
     "test": "vitest run",
-    "assets:docs": "node scripts/gen-assets-md.mjs"
+    "assets:docs": "node scripts/gen-assets-md.mjs",
+    "assets:budget": "node scripts/assets-budget.mjs"
   },
   "dependencies": {
     "@fontsource/caveat": "^5.3.0",

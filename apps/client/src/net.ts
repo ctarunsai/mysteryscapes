@@ -80,7 +80,7 @@ export class Connection {
     };
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
-      if (this.closedByUser || ev.code === 4003 || ev.code === 4001) return this.setStatus("closed");
+      if (this.closedByUser || ev.code === 4003 || ev.code === 4001 || ev.code === 4005 || ev.code === 4006) return this.setStatus("closed");
       this.attempts++;
       if (this.attempts > 12) return this.setStatus("closed");
       this.setStatus("reconnecting");

@@ -9,6 +9,7 @@ import { T } from "./strings";
 import { h } from "./dom";
 import { LAYOUTS, EMPTY_LINES } from "../game/layouts";
 import { audio } from "../audio";
+import { buzz, burst } from "../juice";
 
 type XY = [number, number];
 interface Quad {
@@ -37,6 +38,15 @@ const SPOTS = {
   gearPegs: [[252, 213], [362, 216], [470, 222], [580, 226], [702, 232]] as XY[],
   lampSockets: [[340, 422], [388, 422], [436, 421], [484, 420], [528, 418]] as XY[],
   lamp: [655, 232] as XY,
+  // Moonlit Conservatory
+  padlockWheels: { x0: 424, x1: 536, y: 462 },
+  orchidRings: [[190, 322], [295, 322], [400, 322], [497, 322], [595, 322], [697, 322], [797, 322]] as XY[],
+  herbPage: { tl: [438, 128], tr: [646, 112], bl: [552, 392], w: 300, h: 380 } as Quad,
+  /** Seed tray cell centres: back row (y 177) to front row (y 357), with the x spread widening in perspective. */
+  trayRows: [177, 229, 287, 357],
+  trayBack: [343, 437, 535, 630] as number[],
+  trayFront: [310, 428, 550, 670] as number[],
+  vials: [[395, 268], [458, 268], [522, 268], [586, 268]] as XY[],
 };
 
 function quad(q: Quad, cls: string, ...kids: (Node | string)[]): HTMLElement {
@@ -329,13 +339,15 @@ export class Closeup {
     const id = this.host.objectId;
     const send = (answer: string) => this.host.submit(p.id, answer);
     const input = p.input;
-    if (input.type === "digits") return this.digits(p, input.length, send, id === "safe" ? "safe" : "chest");
+    if (input.type === "digits") return this.digits(p, input.length, send, id === "safe" ? "safe" : id === "tool_locker" ? "padlock" : "chest");
     if (input.type === "symbols") return this.symbols(input.palette, input.length, send, id === "signal_lamp" ? "lamp" : "clock");
-    if (input.type === "order") return this.order(input.items, send, id === "tide_gears" ? "gears" : "case");
-    if (input.type === "word") return this.word(input.length, send, id === "telegraph" ? "telegraph" : "typewriter", v);
+    if (input.type === "order") return this.order(input.items, send, id === "tide_gears" ? "gears" : id === "orchid_shelf" ? "rings" : "case");
+    if (input.type === "word") return this.word(input.length, send, id === "telegraph" ? "telegraph" : id === "herbarium" ? "book" : "typewriter", v);
+    if (input.type === "grid") return this.grid(input.rows, input.cols, send);
+    if (input.type === "colors") return this.colors(input.palette, input.length, send);
   }
 
-  private digits(p: PuzzlePublic, len: number, send: (a: string) => void, style: "safe" | "chest"): void {
+  private digits(p: PuzzlePublic, len: number, send: (a: string) => void, style: "safe" | "chest" | "padlock"): void {
     const field = h("input", { class: "cu-digits", testid: "answer-digits", inputmode: "numeric", maxlength: len, placeholder: "·".repeat(len), autocomplete: "off", "aria-label": "Combination" });
     let dialAt = 0;
     const wheels: HTMLElement[] = [];
@@ -385,7 +397,7 @@ export class Closeup {
         this.submitBtn("Turn the handle", go),
       );
     } else {
-      const { x0, x1, y } = SPOTS.chestWheels;
+      const { x0, x1, y } = style === "padlock" ? SPOTS.padlockWheels : SPOTS.chestWheels;
       for (let i = 0; i < len; i++) {
         const x = len === 1 ? (x0 + x1) / 2 : x0 + ((x1 - x0) * i) / (len - 1);
         const face = h("div", { class: "wheel-face" }, "0");
@@ -401,7 +413,7 @@ export class Closeup {
           at([x, y], "cu-wheel", {}, h("button", { class: "wheel-up", testid: `wheel-${i}-up`, onclick: () => bump(1) }, "▲"), face, h("button", { class: "wheel-down", testid: `wheel-${i}-down`, onclick: () => bump(-1) }, "▼")),
         );
       }
-      this.canvas.append(at([496, 452], "cu-plate small", {}, field));
+      this.canvas.append(at(style === "padlock" ? [480, 520] : [496, 452], "cu-plate small", {}, field));
       this.controls.append(h("button", { class: "btn ghost", testid: "clear-answer", onclick: () => { field.value = ""; sync(); } }, "Reset"), this.submitBtn("Pull the shackle", go));
     }
     setTimeout(() => field.focus(), 50);
@@ -444,9 +456,9 @@ export class Closeup {
     );
   }
 
-  private order(items: string[], send: (a: string) => void, style: "case" | "gears"): void {
+  private order(items: string[], send: (a: string) => void, style: "case" | "gears" | "rings"): void {
     let seq: string[] = [];
-    const base = style === "case" ? SPOTS.caseSlots : SPOTS.gearPegs;
+    const base = style === "case" ? SPOTS.caseSlots : style === "rings" ? SPOTS.orchidRings : SPOTS.gearPegs;
     const n = items.length;
     const pos = (i: number): XY => {
       if (n === base.length) return base[i];
@@ -482,11 +494,11 @@ export class Closeup {
     this.controls.append(
       pool,
       h("button", { class: "btn ghost", testid: "clear-answer", onclick: () => { seq = []; draw(); } }, "Clear"),
-      this.submitBtn(style === "case" ? "Close the case" : "Pull the lever", () => seq.length === items.length && send(seq.join(","))),
+      this.submitBtn(style === "case" ? "Close the case" : style === "rings" ? "Set the pots" : "Pull the lever", () => seq.length === items.length && send(seq.join(","))),
     );
   }
 
-  private word(len: number, send: (a: string) => void, style: "typewriter" | "telegraph", v: ClientView): void {
+  private word(len: number, send: (a: string) => void, style: "typewriter" | "telegraph" | "book", v: ClientView): void {
     const field = h("input", { class: `cu-type ${style}`, testid: "answer-word", maxlength: len + 4, placeholder: "_".repeat(len), autocomplete: "off", spellcheck: "false", "aria-label": "Type the decoded word" });
     field.addEventListener("input", () => {
       field.value = field.value.toUpperCase().replace(/[^A-Z]/g, "");
@@ -511,12 +523,102 @@ export class Closeup {
     if (style === "typewriter") {
       this.canvas.append(quad(SPOTS.typePaper, "paper-text", h("div", { class: "cu-typed type" }, h("div", { class: "faint" }, "TO WHOM IT MAY CONCERN —"), field)));
       this.canvas.append(at([170, 300], "cu-card-left", {}, decoder));
+    } else if (style === "book") {
+      this.canvas.append(quad(SPOTS.herbPage, "paper-text", h("div", { class: "cu-typed hand" }, h("div", { class: "faint" }, "Specimen name:"), field)));
+      this.canvas.append(at([170, 330], "cu-card-left", {}, decoder));
     } else {
       this.canvas.append(quad(SPOTS.tape, "tape-text", field));
       this.canvas.append(quad(SPOTS.telePad, "paper-text", decoder));
     }
-    this.controls.append(h("button", { class: "btn ghost", testid: "clear-answer", onclick: () => (field.value = "") }, "Clear"), this.submitBtn(style === "typewriter" ? "Type it out" : "Transmit", go));
+    this.controls.append(h("button", { class: "btn ghost", testid: "clear-answer", onclick: () => (field.value = "") }, "Clear"), this.submitBtn(style === "typewriter" ? "Type it out" : style === "book" ? "Write it in" : "Transmit", go));
     setTimeout(() => field.focus(), 50);
+  }
+
+  /** Seed Tray: one seedling per row and per column; tap a cell to plant (replaces that row's seedling). */
+  private grid(rows: number, cols: number, send: (a: string) => void): void {
+    const picks: (number | null)[] = Array.from({ length: rows }, () => null);
+    const names = "ABCDEFGH".slice(0, cols).split("");
+    const cells: HTMLElement[][] = [];
+    const rowY = (r: number) => SPOTS.trayRows[Math.min(r, SPOTS.trayRows.length - 1)];
+    const cellX = (r: number, c: number) => {
+      const t = rows === 1 ? 0 : r / (rows - 1);
+      return SPOTS.trayBack[c] + (SPOTS.trayFront[c] - SPOTS.trayBack[c]) * t;
+    };
+    const status = h("span", { class: "sr", "aria-live": "polite", testid: "grid-status" });
+    const draw = () => {
+      cells.forEach((row, r) => row.forEach((el, c) => {
+        const on = picks[r] === c;
+        el.classList.toggle("on", on);
+        el.setAttribute("aria-pressed", String(on));
+      }));
+      status.textContent = picks.map((c, r) => (c === null ? `row ${r + 1} empty` : `row ${r + 1} column ${names[c]}`)).join(", ");
+    };
+    for (let r = 0; r < rows; r++) {
+      const row: HTMLElement[] = [];
+      const scale = 0.85 + (0.3 * r) / Math.max(1, rows - 1);
+      for (let c = 0; c < cols; c++) {
+        const el = h("button", {
+          class: "cu-at cu-cell",
+          testid: `cell-${r}-${c}`,
+          "aria-label": `Row ${r + 1}, column ${names[c]}`,
+          style: `left:${cellX(r, c)}px;top:${rowY(r)}px;transform:translate(-50%,-50%) scale(${scale})`,
+          onclick: () => {
+            picks[r] = picks[r] === c ? null : c;
+            audio.click();
+            draw();
+          },
+        });
+        row.push(el);
+        this.canvas.append(el);
+      }
+      cells.push(row);
+      this.canvas.append(at([cellX(r, 0) - 70 - r * 6, rowY(r)], "cu-grid-label", {}, String(r + 1)));
+    }
+    names.forEach((n, c) => this.canvas.append(at([cellX(0, c), rowY(0) - 42], "cu-grid-label", {}, n)));
+    this.canvas.append(status);
+    draw();
+    const answer = () => picks.map((c, r) => `${r}:${c}`).join(",");
+    this.controls.append(
+      h("button", { class: "btn ghost", testid: "clear-answer", onclick: () => { picks.fill(null); draw(); } }, "Clear"),
+      this.submitBtn("Plant the seeds", () => picks.every((c) => c !== null) && send(answer())),
+    );
+  }
+
+  /** Dye Bench: fill the vials left to right with named colours (names shown for colour-blind players). */
+  private colors(palette: { name: string; hex: string }[], len: number, send: (a: string) => void): void {
+    let picked: string[] = [];
+    const vials = Array.from({ length: len }, (_, i) => {
+      const xy = SPOTS.vials[i] ?? [395 + i * 64, 268];
+      const fill = h("div", { class: "fill" });
+      const name = at([xy[0], 372], "cu-vial-name", { testid: `vial-name-${i}` }, "");
+      const vial = at(xy, "cu-vial", { testid: `vial-${i}` }, fill);
+      this.canvas.append(vial, name);
+      return { vial, fill, name };
+    });
+    const draw = () => vials.forEach((v, i) => {
+      const c = palette.find((p) => p.name === picked[i]);
+      v.vial.classList.toggle("filled", !!c);
+      v.fill.style.background = c ? c.hex : "transparent";
+      v.name.textContent = c ? c.name[0] + c.name.slice(1).toLowerCase() : `${i + 1}`;
+    });
+    draw();
+    const tokens = h(
+      "div",
+      { class: "cu-tokens" },
+      ...palette.map((c) =>
+        h("button", { class: "dye chip", testid: `dye-${c.name}`, "aria-label": c.name.toLowerCase(), onclick: () => {
+          if (picked.length >= len) return;
+          picked.push(c.name);
+          audio.paper();
+          draw();
+        } }, h("span", { class: "sw", style: `background:${c.hex}` }), c.name[0] + c.name.slice(1).toLowerCase()),
+      ),
+    );
+    this.controls.append(
+      tokens,
+      h("button", { class: "btn ghost", testid: "clear-answer", onclick: () => { picked = []; draw(); } }, "Empty"),
+      this.submitBtn("Seal the vials", () => picked.length === len && send(picked.join(","))),
+    );
   }
 
   /** Visual feedback after the server judged a guess made by anyone at this device. */
@@ -529,8 +631,14 @@ export class Closeup {
         this.update();
       }, 1450);
       this.canvas.append(at([480, 250], "cu-stamp good", {}, "Unlocked!"));
+      this.canvas.classList.remove("unlocked");
+      void this.canvas.offsetWidth;
+      this.canvas.classList.add("unlocked");
+      burst(this.canvas, 480, 250);
+      buzz("unlock");
     } else {
       audio.wrong();
+      buzz("wrong");
       this.canvas.classList.remove("shake");
       void this.canvas.offsetWidth;
       this.canvas.classList.add("shake");

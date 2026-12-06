@@ -79,8 +79,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("bg_study", LAYOUTS.study.background);
-    this.load.image("bg_lighthouse", LAYOUTS.lighthouse.background);
+    for (const [id, l] of Object.entries(LAYOUTS)) this.load.image(`bg_${id}`, l.background);
     for (const role of ROLE_IDS) {
       const m = this.meta[role];
       if (!m) continue;

@@ -121,6 +121,6 @@ export class Assets {
   }
 
   hdri(id: string): Promise<THREE.DataTexture> {
-    return this.track(new HDRLoader().loadAsync(assetUrl(`hdri/${id}_1k.hdr`)));
+    return this.track(new HDRLoader().loadAsync(assetUrl(`hdri/${id}.hdr`)));
   }
 }

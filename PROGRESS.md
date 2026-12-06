@@ -37,6 +37,18 @@ It had NOT written: README, lint config, Playwright e2e, screenshots, client ad 
 - [x] Live tests against the deployed URLs (screenshots in `/workspace/mysteryscapes-artifacts/live/` on the build box)
 - [ ] Later: Supabase auth/persistence adapter, more rooms (6 more from the concept), daily challenge, real ad-portal IDs, analytics pipeline
 
+### Round 2 (feat/round2, reviewed in docs/ROUND2-REVIEW.md)
+- [x] R1 family-safe chat: profanity filter (English + romanised Hindi/Telugu, leetspeak, spaced letters), contact details removed, host Safe chat mode, client-side mute, report (stored privately as feedback kind "report" with the last 15 chat lines), host remove (banned from that room)
+- [x] R2 juice pack: procedural music with its own volume, clue sparkle, unlock burst + glow, escape confetti, haptics; 3D client now has the same synth audio
+- [x] R3 3D asset diet: props 512 px (hero devices 1024), tevy LOD bumps, lighter character LOD (lod1, 9k tris), 512x256 HDRIs, simplified dense scans; every room ≤ 8 MB checked by `npm run assets:budget -w @mysteryscapes/client-3d` (study 7.9, lighthouse 7.9, conservatory 6.6 MB; characters 2.4 MB shared). Rooms were already loaded per run (lazy).
+- [x] R4 3D jog (walk clip retimed + lean/bounce, Shift or full joystick) and a phone camera further back and higher
+- [x] R5 third room: The Moonlit Conservatory (2D photoreal art + 5 close-ups, 3D glasshouse built from CC0 Poly Haven models + procedural glass/iron)
+- [x] R6 two new puzzle types: Seed Tray (grid_cells) and Dye Bench (color_mix); generator 2.1.0, protocol v3 (all new fields optional)
+- [x] R7 achievements (11) + daily streak, server-side on the profile
+- [x] R8 tutorial completion saved on the server profile (both clients honour it)
+- [x] R9 lockout browser e2e (2D e2e, Lighthouse: 3 wrong codes jam the lock for everyone)
+- [x] Live tests clean up after themselves: probe feedback and test rooms are deleted through the admin endpoints (`DELETE /api/feedback/:id`, `DELETE /api/rooms/:code`) when ADMIN_TOKEN is set
+
 ### Known limitations
 - Guest profiles are unauthenticated (a random id in localStorage); anyone who copies the id gets the wallet. Supabase auth later.
 - Rewarded-ad completion is reported by the client; the server caps it (2 ad hints per run, one bonus per player per result).

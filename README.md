@@ -28,15 +28,19 @@ The client shows each room as a photographic scene. Your character walks around 
 | Seeded generation: story variant, puzzle pick and order, answers, clue split, hiding spots | Done in `packages/game-core/src/generator.ts` |
 | Real solver: team can uniquely solve, every single player is left with ≥ 3 candidate answers | Done in `packages/game-core/src/solver.ts` |
 | Hand-checked fallback layout after 20 failed generation attempts | Done in `packages/game-core/src/fallback.ts` |
-| 4 puzzle types: combination lock, symbol match, sequence order, Vigenère cipher | Done in `packages/game-core/src/puzzles/` |
-| 2 themed rooms: **The Study** (tutorial, 8 min target) and **Lighthouse Cellar** (10 min target), 3 story variants each | Done in `packages/game-core/src/content/rooms.ts` |
+| 6 puzzle types: combination lock, symbol match, sequence order, Vigenère cipher, Seed Tray (one-per-row/column grid), Dye Bench (colour mixing) | Done in `packages/game-core/src/puzzles/` |
+| 3 themed rooms: **The Study** (tutorial, 8 min target), **Lighthouse Cellar** (10 min) and **The Moonlit Conservatory** (9 min), 3 story variants each | Done in `packages/game-core/src/content/rooms.ts` (2D art + 3D room for all three) |
+| Family-safe chat: filter (incl. romanised Hindi/Telugu, contact details removed), host "Safe chat" mode (game words only), mute, report, host remove | Done (`safety.ts`, `safechat.ts`, `room.ts`, both clients) |
+| Achievements + daily streak, saved on the server profile; tutorial flag saved on the server | Done (`achievements.ts`, `ProfileDO`, both clients) |
+| Juice: procedural music, clue sparkle, unlock burst, escape confetti, haptics (all respect Reduce motion / settings) | Done (both clients) |
 | Roles: Detective, Engineer, Navigator, Medium | Catalog done (`content/catalog.ts`) |
 | Character customization (name, colour, body, hat), coins, cosmetic shop (looks only, never pay-to-win) | Catalog, `sanitizeCustomization`, the `buy` message, `award` effects, and the `ProfileStore` purchase rule are done. The persistent store on each host is being reworked |
 | Soft timer (going over lowers stars but never ends the run), 15 s wrong-guess penalty, 2 free hint tokens plus up to 2 ad hints, 1–3 stars | Done (`scoring.ts`, `room.ts`) |
 | Chat (sanitised, rate-limited), quick phrases, emotes, pings | Done in `room.ts`; client being reworked |
 | Reconnect with session token (`resume`), grace period 20 s lobby / 90 s playing / 60 s results; a dropped player's clues pass to teammates | Rules done (`RECONNECT_GRACE_MS`); hosts being reworked |
 | Ads: rewarded (hint / bonus coins) and interstitial **only between rooms** | Server side done (`hint` with `viaAd`, `claim_bonus`, cap `MAX_AD_HINTS`); client config in `apps/client/src/config.ts`, adapters being written; see [docs/ADS.md](docs/ADS.md) |
-| Daily/weekly challenge seeds, modifiers, more rooms, accounts (Supabase) | (planned) later phases |
+| Daily Case seed | Done |
+| Modifiers, more rooms, accounts, public matchmaking | (planned) later phases; see [docs/ROUND2-REVIEW.md](docs/ROUND2-REVIEW.md) |
 
 ## Monorepo layout
 

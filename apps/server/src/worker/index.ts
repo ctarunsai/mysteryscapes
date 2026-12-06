@@ -3,7 +3,7 @@
  * one ProfileDO per player profile for coins/cosmetics. Both are SQLite-backed (required on the free plan).
  */
 import { DurableObject } from "cloudflare:workers";
-import { applyPurchase, type FeedbackEntry, type Profile, type ProfileStore, type PurchaseResult, type RoomState, type RunRecord } from "@mysteryscapes/game-core";
+import { applyEscape, applyPurchase, reportToFeedback, type EscapeInfo, type EscapeResult, type FeedbackEntry, type Profile, type ProfileStore, type PurchaseResult, type RoomState, type RunRecord } from "@mysteryscapes/game-core";
 import { RoomSession, isRoomCode, makeRoomCode, type Conn } from "../session";
 import { corsHeaders, isOriginAllowed, parseAllowList } from "../origin";
 import { roomCreationLimiters, takeAll } from "../security";
@@ -42,6 +42,10 @@ export class FeedbackDO extends DurableObject<Env> {
       : this.ctx.storage.sql.exec("SELECT body FROM feedback WHERE at > ? ORDER BY at DESC LIMIT ?", since, limit);
     return [...rows].map((r) => JSON.parse(String(r.body)) as FeedbackEntry);
   }
+  async remove(id: string): Promise<boolean> {
+    const c = this.ctx.storage.sql.exec("DELETE FROM feedback WHERE id = ?", id);
+    return c.rowsWritten > 0;
+  }
 }
 
 function feedbackStore(env: Env): FeedbackStore {
@@ -49,6 +53,7 @@ function feedbackStore(env: Env): FeedbackStore {
   return {
     add: (e) => stub.add(e),
     list: (o) => stub.list(o.limit, o.since ?? 0, o.kind ?? null) as Promise<FeedbackEntry[]>,
+    remove: (id) => stub.remove(id),
   };
 }
 
@@ -73,6 +78,12 @@ class DurableProfileStore implements ProfileStore {
   async recordRun(record: RunRecord): Promise<void> {
     console.log("run", JSON.stringify(record)); // visible in `wrangler tail`; move to D1/Supabase later
   }
+  recordEscape(profileId: string, info: EscapeInfo, now: number): Promise<EscapeResult> {
+    return this.stub(profileId).recordEscape(profileId, info, now) as Promise<EscapeResult>;
+  }
+  setTutorialDone(profileId: string): Promise<Profile> {
+    return this.stub(profileId).setTutorialDone(profileId) as Promise<Profile>;
+  }
 }
 
 export class ProfileDO extends DurableObject<Env> {
@@ -93,6 +104,19 @@ export class ProfileDO extends DurableObject<Env> {
     const r = applyPurchase(p, itemId);
     if (r.ok) await this.ctx.storage.put("profile", r.profile);
     return r;
+  }
+  async recordEscape(profileId: string, info: EscapeInfo, now: number): Promise<EscapeResult> {
+    const r = applyEscape(await this.load(profileId), info, now);
+    await this.ctx.storage.put("profile", r.profile);
+    return r;
+  }
+  async setTutorialDone(profileId: string): Promise<Profile> {
+    const p = await this.load(profileId);
+    if (!p.tutorialDone) {
+      p.tutorialDone = true;
+      await this.ctx.storage.put("profile", p);
+    }
+    return p;
   }
 }
 
@@ -153,6 +177,7 @@ export class RoomDO extends DurableObject<Env> {
         random: randomFloat,
         log: (m, d) => console.log(m, d ?? ""),
         onChange: () => this.scheduleSnapshot(),
+        report: (r) => feedbackStore(this.env).add(reportToFeedback(r, randomHex(8))),
       },
       snap,
       false,
@@ -198,6 +223,20 @@ export class RoomDO extends DurableObject<Env> {
       this.session = this.makeSession(code);
       await this.ctx.storage.setAlarm(Date.now() + IDLE_DELETE_MS); // never joined -> cleaned up
       return new Response("ok");
+    }
+    if (url.pathname === "/admin-close") {
+      // admin clean-up (live tests): close every socket and wipe the room
+      for (const ws of this.ctx.getWebSockets())
+        try {
+          ws.close(4006, "room closed by admin");
+        } catch {
+          /* already closed */
+        }
+      if (this.snapshotTimer) clearTimeout(this.snapshotTimer);
+      this.snapshotTimer = null;
+      this.session = null;
+      await this.ctx.storage.deleteAll();
+      return new Response("closed");
     }
     if (url.pathname === "/info") {
       if (!this.session) return Response.json({ exists: false }, { status: 404 });
@@ -284,7 +323,18 @@ export default {
       const items = await feedbackStore(env).list({ limit, since, kind: url.searchParams.get("kind") ?? undefined });
       return Response.json({ items }, { headers: { ...cors, "Cache-Control": "no-store" } });
     }
+    const fbDel = url.pathname.match(/^\/api\/feedback\/([a-f0-9]{4,32})$/);
+    if (fbDel && req.method === "DELETE") {
+      if (!adminAuthorized(req.headers.get("Authorization"), env.ADMIN_TOKEN)) return Response.json({ error: "unauthorized" }, { status: 401, headers: cors });
+      const removed = await feedbackStore(env).remove(fbDel[1]);
+      return Response.json({ removed }, { status: removed ? 200 : 404, headers: cors });
+    }
     const info = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{5})$/);
+    if (info && isRoomCode(info[1]) && req.method === "DELETE") {
+      if (!adminAuthorized(req.headers.get("Authorization"), env.ADMIN_TOKEN)) return Response.json({ error: "unauthorized" }, { status: 401, headers: cors });
+      await env.ROOMS.get(env.ROOMS.idFromName(info[1])).fetch("https://room/admin-close");
+      return Response.json({ closed: info[1] }, { headers: cors });
+    }
     if (info && isRoomCode(info[1])) {
       const r = await env.ROOMS.get(env.ROOMS.idFromName(info[1])).fetch("https://room/info");
       return new Response(r.body, { status: r.status, headers: { ...cors, "Content-Type": "application/json" } });

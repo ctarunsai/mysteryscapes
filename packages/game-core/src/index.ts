@@ -19,3 +19,6 @@ export * from "./protocol";
 export * from "./presence";
 export * from "./room";
 export * from "./view";
+export * from "./safety";
+export * from "./safechat";
+export * from "./achievements";

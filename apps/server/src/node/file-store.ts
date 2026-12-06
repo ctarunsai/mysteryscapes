@@ -33,6 +33,16 @@ export class JsonFileProfileStore extends MemoryProfileStore {
     if (r.ok) this.flush();
     return r;
   }
+  override async recordEscape(profileId: string, info: Parameters<MemoryProfileStore["recordEscape"]>[1], now: number) {
+    const r = await super.recordEscape(profileId, info, now);
+    this.flush();
+    return r;
+  }
+  override async setTutorialDone(profileId: string) {
+    const p = await super.setTutorialDone(profileId);
+    this.flush();
+    return p;
+  }
   override async recordRun(record: RunRecord) {
     await super.recordRun(record);
     appendFileSync(this.runsFile, JSON.stringify(record) + "\n");
@@ -58,5 +68,10 @@ export class JsonlFeedbackStore extends MemoryFeedbackStore {
   override async add(e: FeedbackEntry): Promise<void> {
     await super.add(e);
     appendFileSync(this.fbFile, JSON.stringify(e) + "\n");
+  }
+  override async remove(id: string): Promise<boolean> {
+    const ok = await super.remove(id);
+    if (ok) writeFileSync(this.fbFile, this.items.map((e) => JSON.stringify(e) + "\n").join(""));
+    return ok;
   }
 }

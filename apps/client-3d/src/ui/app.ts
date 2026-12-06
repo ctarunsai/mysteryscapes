@@ -1,5 +1,5 @@
 import {
-  COSMETICS, EMOTES, QUICK_PHRASES, ROLES, ROOMS, ROOM_IDS, HINT_COIN_COST, MAX_PLAYERS, getRoom, colorHex, dailyLabel,
+  ACHIEVEMENTS, achievementById, isSafeChatText, COSMETICS, EMOTES, QUICK_PHRASES, ROLES, ROOMS, ROOM_IDS, HINT_COIN_COST, MAX_PLAYERS, getRoom, colorHex, dailyLabel,
   type ClientView, type Customization, type GameEvent, type ServerMessage, type CosmeticItem,
 } from "@mysteryscapes/game-core";
 import { h, clear, fmtTime } from "./dom";
@@ -19,6 +19,8 @@ import { Engine, defaultQuality, type Quality } from "../three/engine";
 import { Assets, BASE } from "../three/assets";
 import { World } from "../three/world";
 import type { Interactable } from "../three/rooms";
+import { audio } from "../audio";
+import { buzz, confetti, juiceSettings } from "../juice";
 
 type Screen = "menu" | "lobby" | "playing" | "results";
 type Tab = "clues" | "team" | "chat" | "hints";
@@ -60,11 +62,20 @@ export class App {
   private fpsHandle = 0;
   private lockUntil = 0; // A4: local mirror of the server's wrong-guess lockout
   private tutorialStep = -1;
+  /** Round 2: players muted on this device, safe-chat bar, people row, achievements from the last escape. */
+  private mutedIds = new Set<string>();
+  private chatModeBar = h("div", { class: "chat-mode", testid: "chat-mode-bar" });
+  private chatPeople = h("div", { class: "chat-people", testid: "chat-people" });
+  private newAchievements: string[] = [];
 
   constructor(mount: HTMLElement, private ads: AdManager) {
     const qp = new URLSearchParams(location.search).get("quality");
     if (qp === "low" || qp === "medium" || qp === "high") localStorage.setItem("mysteryscapes3d.quality", qp);
     applyPrefsToDocument(this.prefs);
+    juiceSettings.reducedMotion = this.prefs.reducedMotion;
+    juiceSettings.haptics = this.prefs.haptics;
+    audio.setVolume(this.prefs.volume);
+    audio.setMusic(this.prefs.music);
     this.chatLog.setAttribute("aria-live", "polite");
     this.chatLog.setAttribute("role", "log");
     this.toastBox.setAttribute("aria-live", "polite");
@@ -79,6 +90,8 @@ export class App {
       "section",
       { class: "panel chat" },
       h("h3", {}, "Team chat"),
+      this.chatModeBar,
+      this.chatPeople,
       this.chatLog,
       h("div", { class: "row" }, this.chatInput, h("button", { class: "btn", testid: "chat-send", onclick: () => this.sendChat() }, "Send")),
       h("div", { class: "quick" }, ...QUICK_PHRASES.map((q, i) => h("button", { class: "chip small", testid: `quick-${i}`, onclick: () => this.send({ type: "chat", text: q, quick: true }) }, q))),
@@ -191,6 +204,7 @@ export class App {
       if (m.view.wallet) {
         this.profile.unlockedCache = m.view.wallet.unlocked;
         saveProfile(this.profile);
+        if (m.view.wallet.tutorialDone && !this.prefs.tutorialDone) this.updatePrefs({ tutorialDone: true });
       }
       this.ads.setGameplay(m.view.phase === "playing");
       if (prev?.phase === "playing" && m.view.phase === "results") {
@@ -258,12 +272,21 @@ export class App {
           this.closeup.found = e.found;
           this.refreshCloseup(true);
         }
+        if (e.found.length) {
+          audio.sparkle();
+          buzz("clue");
+        }
         if (e.found.length) this.toast(`You found ${e.found.length === 1 ? "a clue" : e.found.length + " clues"}! Only you can see ${e.found.length === 1 ? "it" : "them"}.`, "good");
         return;
       }
       case "guess":
-        if (e.correct) this.toast(`${this.name(e.playerId)} cracked it!`, "good");
-        else {
+        if (e.correct) {
+          audio.unlock();
+          buzz("unlock");
+          this.toast(`${this.name(e.playerId)} cracked it!`, "good");
+        } else {
+          audio.wrong();
+          buzz("wrong");
           this.toast(`${this.name(e.playerId)} tried a wrong answer (+15s)`, "warn");
           if (e.playerId === this.view?.you) this.play.closeupLayer?.querySelector(".closeup")?.animate([{ transform: "translateX(0)" }, { transform: "translateX(-10px)" }, { transform: "translateX(10px)" }, { transform: "translateX(0)" }], { duration: 300 });
         }
@@ -274,7 +297,36 @@ export class App {
       case "advance":
         return;
       case "escaped":
+        audio.fanfare();
+        buzz("escape");
+        confetti(document.body);
+        this.newAchievements = [];
         this.toast("You escaped! 🎉", "good");
+        return;
+      case "achievements":
+        this.newAchievements = e.ids;
+        for (const id of e.ids) {
+          const a = achievementById(id);
+          if (a) this.toast(`${a.icon} Achievement: ${a.name}`, "good");
+        }
+        if (this.view?.phase === "results") this.renderResults(this.view);
+        return;
+      case "kicked":
+        Connection.clearSeat();
+        this.conn?.close();
+        this.conn = null;
+        history.replaceState(null, "", location.pathname);
+        this.showMenu();
+        this.toast("The host removed you from that room.", "warn");
+        return;
+      case "reported":
+        this.toast(`Thanks. Your report about ${this.name(e.playerId)} was sent to the developers.`, "good");
+        return;
+      case "chat_mode":
+        if (this.view) {
+          this.view.chatMode = e.mode;
+          this.renderChat(this.view);
+        }
         return;
       case "info":
         this.toast(e.text);
@@ -291,6 +343,10 @@ export class App {
   private sendChat(): void {
     const t = this.chatInput.value.trim();
     if (!t) return;
+    if (this.view?.chatMode === "safe" && !isSafeChatText(t, this.view.run?.roomId ?? null)) {
+      this.toast("Safe chat is on: use game words, numbers, letters or the quick phrases.", "warn");
+      return;
+    }
     this.send({ type: "chat", text: t });
     this.chatInput.value = "";
   }
@@ -351,6 +407,7 @@ export class App {
     window.clearInterval(this.fpsHandle);
     this.tutorialStep = -1;
     this.closeup = null;
+    audio.setAmbience(null);
     this.world?.dispose();
     this.world = null;
     this.loadedRun = "";
@@ -370,8 +427,72 @@ export class App {
   private renderChat(v: ClientView): void {
     const atBottom = this.chatLog.scrollTop + this.chatLog.clientHeight >= this.chatLog.scrollHeight - 10;
     const color = (id: string) => colorHex(v.players.find((p) => p.id === id)?.customization.color ?? "sky");
-    this.chatLog.replaceChildren(...v.chat.map((c) => h("div", { class: `chat-line${c.quick ? " quick" : ""}` }, h("b", { style: `color:${color(c.playerId)}` }, c.name + ": "), c.text)));
+    this.paintChatSafety(v);
+    this.chatLog.replaceChildren(...v.chat.filter((c) => !this.mutedIds.has(c.playerId)).map((c) => h("div", { class: `chat-line${c.quick ? " quick" : ""}` }, h("b", { style: `color:${color(c.playerId)}` }, c.name + ": "), c.text)));
     if (atBottom) this.chatLog.scrollTop = this.chatLog.scrollHeight;
+  }
+
+  /** Safe-chat toggle (host) or badge (others), and the people row with mute / report / remove. */
+  private paintChatSafety(v: ClientView): void {
+    const safe = v.chatMode === "safe";
+    const isHost = v.hostId === v.you;
+    this.chatInput.placeholder = safe ? "Safe chat: game words, numbers, quick phrases" : "Say something…";
+    const sig = `${safe}|${isHost}`;
+    if (this.chatModeBar.dataset.sig !== sig) {
+      this.chatModeBar.dataset.sig = sig;
+      this.chatModeBar.replaceChildren(
+        h("span", { class: `badge${safe ? "" : " off"}`, testid: "chat-mode-badge" }, safe ? "🛡 Safe chat on" : "Filtered chat"),
+        ...(isHost ? [h("button", { class: "btn ghost small", testid: "chat-mode", "aria-pressed": String(safe), onclick: () => this.send({ type: "set_chat_mode", mode: safe ? "filtered" : "safe" }) }, safe ? "Allow typed chat" : "Turn on Safe chat")] : []),
+      );
+    }
+    const others = v.players.filter((p) => p.id !== v.you);
+    const psig = others.map((p) => `${p.id}:${p.customization.name}:${this.mutedIds.has(p.id)}`).join(",") + `|${isHost}`;
+    if (this.chatPeople.dataset.sig === psig) return;
+    this.chatPeople.dataset.sig = psig;
+    this.chatPeople.replaceChildren(...others.map((p) => h("button", { class: `chip small${this.mutedIds.has(p.id) ? " muted-p" : ""}`, testid: `people-${p.customization.name}`, onclick: () => this.openPlayerActions(p.id) }, `⋯ ${p.customization.name}`)));
+  }
+
+  private openPlayerActions(playerId: string): void {
+    const v = this.view;
+    const p = v?.players.find((x) => x.id === playerId);
+    if (!v || !p) return;
+    this.closeModal();
+    const isHost = v.hostId === v.you;
+    const muted = this.mutedIds.has(playerId);
+    const reasons = ["Rude or mean", "Sharing personal info", "Spam", "Cheating", "Other"];
+    const box = h(
+      "div",
+      { class: "modal-box pa-box", testid: "player-actions" },
+      h("h3", {}, p.customization.name),
+      h("p", { class: "muted small" }, "Mute hides their chat on this device only. Reports go privately to the developers with the last few chat lines."),
+      h("div", { class: "row" },
+        h("button", { class: "btn", testid: "pa-mute", onclick: () => { if (muted) this.mutedIds.delete(playerId); else this.mutedIds.add(playerId); this.closeModal(); this.renderChat(v); } }, muted ? "🔊 Unmute chat" : "🔇 Mute chat"),
+        ...(isHost ? [h("button", { class: "btn danger", testid: "pa-kick", onclick: () => { if (!window.confirm(`Remove ${p.customization.name} from this room? They won't be able to rejoin it.`)) return; this.send({ type: "kick", playerId }); this.closeModal(); } }, "Remove from room")] : []),
+      ),
+      h("h4", {}, "Report"),
+      h("div", { class: "reasons" }, ...reasons.map((r, i) => h("button", { class: "chip", testid: `pa-report-${i}`, onclick: () => { this.send({ type: "report", playerId, reason: r }); this.closeModal(); } }, r))),
+      h("div", { class: "row" }, h("button", { class: "btn primary", testid: "pa-close", onclick: () => this.closeModal() }, "Close")),
+    );
+    this.modal = h("div", { class: "modal", role: "dialog", "aria-modal": "true", onclick: (e: Event) => e.target === this.modal && this.closeModal() }, box);
+    document.body.append(this.modal);
+    box.querySelector<HTMLElement>("button")?.focus();
+  }
+
+  private openAchievements(): void {
+    const w = this.view?.wallet;
+    this.closeModal();
+    const got = new Set(w?.achievements ?? []);
+    const box = h(
+      "div",
+      { class: "modal-box", testid: "achievements-modal" },
+      h("h3", {}, `Achievements (${got.size}/${ACHIEVEMENTS.length})`),
+      w?.streak ? h("p", {}, h("span", { class: "streak" }, `🔥 ${w.streak.count}-day streak`), ` · best ${w.streak.best}`) : h("p", { class: "muted" }, "Escape a room today to start a daily streak."),
+      h("div", { class: "ach-grid" }, ...ACHIEVEMENTS.map((a) => h("div", { class: `ach${got.has(a.id) ? "" : " locked"}`, testid: `ach-${a.id}` }, h("span", { class: "ico" }, a.icon), h("span", {}, h("b", {}, a.name), h("small", {}, a.desc))))),
+      h("div", { class: "row" }, h("button", { class: "btn primary", testid: "achievements-close", onclick: () => this.closeModal() }, "Close")),
+    );
+    this.modal = h("div", { class: "modal", role: "dialog", "aria-modal": "true", onclick: (e: Event) => e.target === this.modal && this.closeModal() }, box);
+    document.body.append(this.modal);
+    box.querySelector<HTMLElement>("button")?.focus();
   }
 
   /* ---------------- menu ---------------- */
@@ -546,6 +667,7 @@ export class App {
             h("button", { class: "btn", testid: "copy-invite", onclick: () => void navigator.clipboard?.writeText(invite).then(() => this.toast("Invite link copied", "good"), () => this.toast(`Code: ${v.roomCode}`, "info")) }, "Copy invite"),
           ),
           h("div", { class: "wallet", testid: "wallet-coins" }, `🪙 ${v.wallet?.coins ?? 0}`),
+          h("button", { class: "btn ghost small", testid: "achievements", title: "Achievements and daily streak", onclick: () => this.openAchievements() }, v.wallet?.streak?.count ? h("span", { class: "streak", testid: "streak" }, `🔥 ${v.wallet.streak.count}`) : "🏅", ` ${(v.wallet?.achievements ?? []).length}/${ACHIEVEMENTS.length}`),
           h("button", { class: "btn ghost", testid: "leave", onclick: () => this.leave() }, "Leave"),
         ),
         h("p", { class: "muted" }, v.roomsCompleted ? `Rooms escaped together: ${v.roomsCompleted}. Pick the next one!` : "Share the code. 2–4 players. Everyone picks a role and readies up."),
@@ -706,6 +828,7 @@ export class App {
     world
       .load(run.roomId, run.runId, v)
       .then(() => {
+        audio.setAmbience(run.roomId);
         loading.classList.add("done");
         setTimeout(() => loading.remove(), 700);
         if (this.introSeen !== run.runId) this.showIntro();
@@ -733,6 +856,10 @@ export class App {
     this.prefs = { ...this.prefs, ...p };
     savePrefs(this.prefs);
     applyPrefsToDocument(this.prefs);
+    juiceSettings.reducedMotion = this.prefs.reducedMotion;
+    juiceSettings.haptics = this.prefs.haptics;
+    audio.setVolume(this.prefs.volume);
+    audio.setMusic(this.prefs.music);
     if (this.world) {
       this.world.lookSensitivity = this.prefs.lookSensitivity;
       this.world.invertY = this.prefs.invertY;
@@ -743,7 +870,7 @@ export class App {
     this.closeModal();
     const pr = this.prefs;
     const q = this.engine?.quality ?? "medium";
-    const check = (key: "reducedMotion" | "invertY" | "toggleInteract" | "autoLowGraphics", text: string) =>
+    const check = (key: "reducedMotion" | "invertY" | "toggleInteract" | "autoLowGraphics" | "haptics", text: string) =>
       h("label", { class: "set-row" }, h("input", { type: "checkbox", testid: `pref-${key}`, checked: pr[key], onchange: (e: Event) => this.updatePrefs({ [key]: (e.target as HTMLInputElement).checked }) }), h("span", {}, text));
     const seg = <T extends string | number>(name: string, opts: [T, string][], cur: T, set: (v: T) => void) =>
       h("div", { class: "set-row", role: "group", "aria-label": name }, h("span", { class: "set-name" }, name), ...opts.map(([v, l]) => h("button", { class: `chip small${v === cur ? " sel" : ""}`, "aria-pressed": String(v === cur), testid: `pref-${name.toLowerCase().replace(/\W+/g, "-")}-${v}`, onclick: () => { set(v); this.openSettings(); } }, l)));
@@ -762,6 +889,9 @@ export class App {
         check("toggleInteract", "E opens and closes close-ups"),
         check("reducedMotion", "Reduce motion (no camera sway, softer transitions)"),
         check("autoLowGraphics", "Lower graphics automatically if the game stutters"),
+        h("label", { class: "set-row" }, h("span", { class: "set-name" }, "Sound"), h("input", { type: "range", min: 0, max: 1, step: 0.05, value: pr.volume, testid: "pref-volume", "aria-label": "Sound volume", oninput: (e: Event) => this.updatePrefs({ volume: Number((e.target as HTMLInputElement).value) }) }), h("button", { class: "btn ghost small", testid: "mute", onclick: (e: Event) => { audio.toggleMute(); (e.currentTarget as HTMLElement).textContent = audio.muted ? "🔇 Off" : "🔊 On"; } }, audio.muted ? "🔇 Off" : "🔊 On")),
+        h("label", { class: "set-row" }, h("span", { class: "set-name" }, "Music"), h("input", { type: "range", min: 0, max: 1, step: 0.05, value: pr.music, testid: "pref-music", "aria-label": "Music volume", oninput: (e: Event) => this.updatePrefs({ music: Number((e.target as HTMLInputElement).value) }) })),
+        "vibrate" in navigator ? check("haptics", "Vibrate on clues, wrong answers and unlocks") : "",
         h("div", { class: "row" }, h("button", { class: "btn", testid: "replay-tutorial", onclick: () => { this.closeModal(); this.updatePrefs({ tutorialDone: false }); this.startTutorial(); } }, "Show the tutorial again"), h("button", { class: "btn primary", testid: "settings-close", onclick: () => this.closeModal() }, "Done")),
       ),
     );
@@ -773,6 +903,7 @@ export class App {
   /* ---------------- A3 onboarding ---------------- */
   private startTutorial(force = false): void {
     if ((this.prefs.tutorialDone && !force) || this.screen !== "playing") return;
+    if (!force && this.view?.wallet?.tutorialDone) return;
     // automation runs skip the coach marks unless asked for (?tutorial=1 or the debug hook)
     if (!force && navigator.webdriver && !new URLSearchParams(location.search).has("tutorial")) return;
     this.tutorialStep = 0;
@@ -792,6 +923,7 @@ export class App {
     this.tutorialStep = -1;
     this.play.coach?.remove();
     this.updatePrefs({ tutorialDone: true });
+    void this.conn?.send({ type: "tutorial_done" });
   }
 
   private renderTutorial(): void {
@@ -1154,6 +1286,9 @@ export class App {
           ...this.resultExtras(v),
           this.quickRating(v),
           h("div", { class: "coins-earned", testid: "result-coins" }, `+${r.coins} coins (everyone)`),
+          this.newAchievements.length
+            ? h("div", { class: "new-ach", testid: "new-achievements" }, ...this.newAchievements.map((id) => achievementById(id)).filter((a) => !!a).map((a) => h("div", { class: "ach" }, h("span", { class: "ico" }, a!.icon), h("span", {}, h("b", {}, a!.name), h("small", {}, a!.desc)))))
+            : "",
           h("div", { class: "wallet", testid: "wallet-coins" }, `Wallet: 🪙 ${v.wallet?.coins ?? 0}`),
           h("div", { class: "row actions" }, bonusBtn, isHost ? h("button", { class: "btn big", testid: "next-room", onclick: () => this.send({ type: "next_room" }) }, "Next room →") : h("span", { class: "muted" }, "Waiting for the host to pick the next room…")),
         ),

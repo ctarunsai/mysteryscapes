@@ -177,6 +177,19 @@ async function hintCheckNoAds(p, label) {
   return p.page.locator("[data-testid=hint-coins]");
 }
 
+/** Everything the live test creates on production, removed at the end through the admin endpoints. */
+const cleanup = { rooms: [], feedback: [] };
+async function cleanupLive() {
+  const token = process.env.ADMIN_TOKEN;
+  if (!token) return log("cleanup skipped (no ADMIN_TOKEN): test rooms expire on their own after 30 min idle");
+  const auth = { Authorization: `Bearer ${token}`, Origin: BASE };
+  let fb = 0;
+  let rooms = 0;
+  for (const id of cleanup.feedback) if ((await fetch(`${SERVER}/api/feedback/${id}`, { method: "DELETE", headers: auth }).catch(() => null))?.ok) fb++;
+  for (const code of new Set(cleanup.rooms.filter(Boolean))) if ((await fetch(`${SERVER}/api/rooms/${code}`, { method: "DELETE", headers: auth }).catch(() => null))?.ok) rooms++;
+  record("cleanup: test feedback and rooms removed from production", fb === cleanup.feedback.length && rooms === new Set(cleanup.rooms.filter(Boolean)).size, `${fb}/${cleanup.feedback.length} feedback, ${rooms} rooms`);
+}
+
 async function main() {
   log("client:", BASE, "server:", SERVER);
   const browser = await chromium.launch({ headless: !process.env.HEADED, executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
@@ -188,7 +201,8 @@ async function main() {
     lat.wsChat = stat(l.chat);
     lat.connect = l.connect;
     record("CORS: API allows the Pages origin", l.cors === "*" || l.cors === BASE, `allow-origin=${l.cors}; preflight ${l.preflight.status} ${l.preflight.allow}`);
-    record("server speaks protocol v2", l.protocol === 2, `welcome.protocol=${l.protocol}`);
+    record("server speaks protocol v3", l.protocol === 3, `welcome.protocol=${l.protocol}`);
+    cleanup.rooms.push(l.roomCode);
     // origin allow-list: other sites can neither create rooms nor open sockets
     const evil = "https://evil.example";
     const evilPost = await fetch(`${SERVER}/api/rooms`, { method: "POST", headers: { Origin: evil } });
@@ -201,8 +215,9 @@ async function main() {
     record("origin check: foreign Origin refused for room creation and WebSocket", evilPost.status === 403 && evilWs !== "opened", `POST ${evilPost.status}, WS ${evilWs}`);
     // feedback: submit one clearly-labelled test entry, read it back through the admin endpoint
     const fbText = `[LIVE TEST - ignore] automated check ${new Date().toISOString()}`;
-    const fbPost = await fetch(`${SERVER}/api/feedback`, { method: "POST", headers: { Origin: BASE, "Content-Type": "application/json" }, body: JSON.stringify({ kind: "idea", client: "2d", text: fbText + " <b>html stripped?</b>", roomId: "study", protocolVersion: 2, viewport: "1440x900", userAgent: "live-test", guestId: "fb_livetest_probe" }) });
+    const fbPost = await fetch(`${SERVER}/api/feedback`, { method: "POST", headers: { Origin: BASE, "Content-Type": "application/json" }, body: JSON.stringify({ kind: "idea", client: "2d", text: fbText + " <b>html stripped?</b>", roomId: "study", protocolVersion: 3, viewport: "1440x900", userAgent: "live-test", guestId: "fb_livetest_probe" }) });
     const fbJson = await fbPost.json().catch(() => ({}));
+    if (fbJson.id) cleanup.feedback.push(fbJson.id);
     record("feedback: POST /api/feedback accepted", fbPost.status === 201 && !!fbJson.id, `status ${fbPost.status} id ${fbJson.id ?? fbJson.error}`);
     const fbAnon = await fetch(`${SERVER}/api/feedback`);
     record("feedback: admin GET refused without the token", fbAnon.status === 401, `status ${fbAnon.status}`);
@@ -222,6 +237,7 @@ async function main() {
     await setupMenu(a1, BASE, "ruby");
     await a1.page.click("[data-testid=create-room]");
     const codeA = (await waitView(a1.page, (v) => v.phase === "lobby", "A host lobby")).roomCode;
+    cleanup.rooms.push(codeA);
     record("create room on live server", /^[A-Z2-9]{5}$/.test(codeA), `code ${codeA}`);
     await setupMenu(a2, BASE, "mint");
     await a2.page.fill("[data-testid=join-code]", codeA.toLowerCase());
@@ -324,6 +340,7 @@ async function main() {
     await setupMenu(b1, BASE, "violet");
     await b1.page.click("[data-testid=create-room]");
     const codeB = (await waitView(b1.page, (v) => v.phase === "lobby", "B lobby")).roomCode;
+    cleanup.rooms.push(codeB);
     const invite = await b1.page.evaluate(() => window.location.href);
     record("lobby URL is a shareable invite link", invite.includes(`room=${codeB}`), invite);
     for (const [p, col] of [[b2, "sun"], [b3, "mint"]]) {
@@ -400,6 +417,7 @@ async function main() {
     for (const [i, p] of players.entries()) await p.page.screenshot({ path: join(SHOTS, `zz-live-failure-${i + 1}-${p.name}.png`) }).catch(() => {});
   } finally {
     await browser.close();
+    await cleanupLive();
   }
   writeFileSync(join(SHOTS, "live-results.json"), JSON.stringify({ base: BASE, server: SERVER, at: new Date().toISOString(), latency: lat, results }, null, 2));
   log(stats.failures ? `LIVE: FAILED with ${stats.failures} problem(s)` : "LIVE: ALL CHECKS PASSED");

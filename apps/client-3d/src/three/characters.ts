@@ -84,6 +84,10 @@ export class Character {
   private bubbleTimer = 0;
   anim: AnimState = "idle";
   speed = 0;
+  private body: THREE.Object3D;
+  /** Procedural jog (round 2): forward lean + bounce layered on the retimed walk clip, eased in/out. */
+  private jog = 0;
+  private jogPhase = 0;
 
   constructor(model: THREE.Object3D, clips: THREE.AnimationClip[], readonly playerId: string, public customization: Customization, scale: number, isLocal: boolean) {
     const body = SkeletonUtils.clone(model);
@@ -98,6 +102,7 @@ export class Character {
       if (o.name === "head") this.head = o;
     });
     this.root.add(body);
+    this.body = body;
     this.mixer = new THREE.AnimationMixer(body);
     for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
     // soft coloured ring under the feet (player colour, also helps kids find themselves)
@@ -163,7 +168,9 @@ export class Character {
   setAnim(anim: AnimState, speed: number): void {
     this.anim = anim;
     this.speed = speed;
-    if (anim === "walk" || anim === "run") this.play("walk", 0.2, Math.max(0.6, speed / WALK_STRIDE));
+    // run = the walk clip retimed faster (a little extra cadence on top of the speed ratio) + lean/bounce in update()
+    if (anim === "walk") this.play("walk", 0.2, Math.max(0.6, speed / WALK_STRIDE));
+    else if (anim === "run") this.play("walk", 0.2, Math.max(0.9, (speed / WALK_STRIDE) * 1.15));
     else if (anim === "inspect") this.play("look_around", 0.35);
     else if (anim === "wave") this.play("wave", 0.25);
     else this.play("idle", 0.3);
@@ -171,6 +178,17 @@ export class Character {
 
   update(dt: number): void {
     this.mixer.update(dt);
+    const jogging = this.anim === "run" ? 1 : 0;
+    this.jog += (jogging - this.jog) * Math.min(1, dt * 8);
+    if (this.jog > 0.001) {
+      // two footfalls per walk cycle: bounce at twice the stride frequency, lean into the run
+      this.jogPhase += dt * (Math.max(this.speed, 1) / WALK_STRIDE) * Math.PI * 2;
+      this.body.rotation.x = 0.16 * this.jog;
+      this.body.position.y = Math.abs(Math.sin(this.jogPhase)) * 0.045 * this.jog;
+    } else if (this.body.rotation.x !== 0 || this.body.position.y !== 0) {
+      this.body.rotation.x = 0;
+      this.body.position.y = 0;
+    }
     if (this.hat && this.head) {
       // follow the head bone in world space (independent of bone axis conventions)
       const p = this.head.getWorldPosition(new THREE.Vector3());

@@ -43,7 +43,7 @@ export function generateRun(opts: GenerateOptions): GeneratedRun {
     const objectIds = pickN(spots, Math.min(spots.length, facts.length), prng);
     while (objectIds.length < facts.length) objectIds.push(pick(spots, prng));
     return {
-      pub: { id, kind, title: built.title, prompt: built.prompt, objectId: room.devices[kind], input: built.input },
+      pub: { id, kind, title: built.title, prompt: built.prompt, objectId: room.devices[kind]!, input: built.input },
       answer: built.answer,
       fragments: placeFragments(id, facts, holders, objectIds, room),
       hints: hintSpecs(built.method),

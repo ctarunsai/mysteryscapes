@@ -10,6 +10,7 @@ import { chromium } from "playwright";
 import { join } from "node:path";
 import { deduceAnswer, getRoom, FLOOR_PLANS } from "../packages/game-core/src/index.ts";
 import { root, log, sleep, stats, check, startServer, view, waitView, shot, setShotDir, collectFacts } from "./lib.mjs";
+const lockoutState = { done: false };
 
 setShotDir(process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots"));
 const RES = process.env.E2E_RES ?? "1";
@@ -40,6 +41,12 @@ async function enterOnDevice(page, pub, answer) {
   else if (t === "symbols") {
     await page.click("[data-testid=clear-answer]");
     for (const ch of [...answer]) await page.click(`[data-testid=glyph-${pub.input.palette.indexOf(ch)}]`);
+  } else if (t === "grid") {
+    await page.click("[data-testid=clear-answer]");
+    for (const rc of answer.split(",")) await page.click(`[data-testid=cell-${rc.replace(":", "-")}]`);
+  } else if (t === "colors") {
+    await page.click("[data-testid=clear-answer]");
+    for (const name of answer.split(",")) await page.click(`[data-testid=dye-${name}]`);
   } else {
     await page.click("[data-testid=clear-answer]");
     for (const item of answer.split(",")) await page.click(`[data-testid=item-${item.replace(/\W+/g, "_")}]`);
@@ -82,14 +89,14 @@ async function playRoom2d(pages, roomId, tag) {
   check(Math.hypot(c2.x - 300, c2.y - 500) < 20, `${tag}: click-to-walk reaches the clicked floor spot (${Math.round(c2.x)},${Math.round(c2.y)})`);
 
   // --- depth: p3 walks behind furniture (desk / sea chest)
-  const behind = roomId === "study" ? { x: 380, y: 336 } : { x: 170, y: 392 };
+  const behind = roomId === "study" ? { x: 380, y: 336 } : roomId === "lighthouse" ? { x: 170, y: 392 } : { x: 320, y: 400 };
   await hook(p3, (b) => window.__mysteryscapes.walkTo(b.x, b.y), behind);
   await p3.waitForFunction((b) => { const v = window.__mysteryscapes.view; const c = window.__mysteryscapes.chars.find((x) => x.id === v.you); return c && Math.hypot(c.x - b.x, c.y - b.y) < 12; }, behind, { timeout: 20000 }).catch(() => {});
   await sleep(1500);
   await shot(host, `${tag}-03-depth-behind-furniture.png`);
 
   // --- Press E prompt: host walks to the desk / logbook, sees the prompt, presses E, reads the paper
-  const paperSpot = roomId === "study" ? "desk" : "logbook";
+  const paperSpot = roomId === "study" ? "desk" : roomId === "lighthouse" ? "logbook" : "fountain";
   const a = FLOOR_PLANS[roomId].approach[paperSpot];
   await hook(host, (b) => window.__mysteryscapes.walkTo(b.x, b.y), a);
   await host.waitForSelector("[data-testid=inspect-prompt]:not([hidden])", { timeout: 30000 });
@@ -148,22 +155,28 @@ async function playRoom2d(pages, roomId, tag) {
         await solver.waitForSelector("[data-testid=closeup-wrong]", { timeout: 5000 }).then(() => check(true, `${tag}: wrong code shows “+15 s” stamp`), () => check(false, `${tag}: wrong-code stamp`));
         await shot(solver, `${tag}-07-wrong-code.png`);
         await sleep(400);
-        if (tag === "lighthouse") {
-          // two more wrong codes jam the lock for everyone (escalating lockout)
-          for (let k = 0; k < 2; k++) {
-            await sleep(1000);
-            await solver.fill("[data-testid=answer-digits]", wrong);
-            await solver.click("[data-testid=submit-answer]");
-          }
-          const jammed = await solver.waitForSelector("[data-testid=lockout]", { timeout: 5000 }).then(() => true, () => false);
-          const disabled = jammed && (await solver.$eval("[data-testid=submit-answer]", (b) => b.disabled));
-          check(jammed && disabled, `${tag}: 3 wrong codes jam the lock (countdown shown, submit disabled)`);
-          const lv = await view(pages[1]);
-          check(!!lv.run.lockedUntil, `${tag}: teammates get the same lock countdown`);
-          await shot(solver, `${tag}-07b-lockout.png`);
-          await sleep(5600);
-        }
       }
+    }
+    if (!lockoutState.done && (pub.input.type === "digits" || pub.input.type === "word")) {
+      // R9: wrong codes up to 3 jam the lock for everyone (escalating lockout); runs on the first digit lock of the session
+      lockoutState.done = true;
+      const isDigits = pub.input.type === "digits";
+      const wrong = isDigits ? (answer === "0000" ? "1111" : "0000").slice(0, pub.input.length) : (/^z+$/i.test(answer) ? "q" : "z").repeat(answer.length);
+      for (let k = i === 0 && isDigits ? 1 : 0; k < 3; k++) {
+        await sleep(1000);
+        await solver.fill(`[data-testid=answer-${isDigits ? "digits" : "word"}]`, wrong);
+        await solver.click("[data-testid=submit-answer]");
+      }
+      const jammed = await solver.waitForSelector("[data-testid=lockout]", { timeout: 5000 }).then(() => true, () => false);
+      const disabled = jammed && (await solver.$eval("[data-testid=submit-answer]", (b) => b.disabled));
+      check(jammed && disabled, `${tag}: 3 wrong codes jam the ${pub.objectId} (countdown shown, submit disabled)`);
+      const lv = await view(pages[(i + 1) % pages.length]);
+      check(!!lv.run.lockedUntil, `${tag}: teammates get the same lock countdown`);
+      await shot(solver, `${tag}-07b-lockout.png`);
+      await waitView(pages[0], (v) => !v.run.lockedUntil || v.run.lockedUntil < v.serverNow, "lock released", 20000).catch(() => {});
+      await sleep(600);
+      const released = await solver.$eval("[data-testid=submit-answer]", (b) => !b.disabled).catch(() => false);
+      check(released, `${tag}: the jammed lock unlocks again after the countdown`);
     }
     await enterOnDevice(solver, pub, answer);
     await sleep(300);
@@ -188,8 +201,49 @@ async function playRoom2d(pages, roomId, tag) {
     await p2.click("[data-testid=qr-send]");
     await p2.waitForSelector("[data-testid=qr-thanks]", { timeout: 5000 }).then(() => check(true, `${tag}: quick star rating sent from results`), () => check(false, `${tag}: quick rating`));
   }
+  if (tag === "conservatory") {
+    await host.waitForSelector("[data-testid=new-achievements]", { timeout: 8000 }).then(() => check(true, `${tag}: new achievements shown on results (Grand Tour)`), () => check(false, `${tag}: new achievements on results`));
+  }
   await sleep(4500); // let the typewriter epilogue finish
   await shot(host, `${tag}-09-results.png`);
+}
+
+/** Round 2: family-safe chat (host toggle, safe-chat enforcement), report, achievements + streak in the lobby. */
+async function safetyChecks(pages) {
+  const [host, p2] = pages;
+  await host.click("[data-testid=chat-mode]");
+  await waitView(p2, (v) => v.chatMode === "safe", "safe chat on");
+  check((await p2.textContent("[data-testid=chat-mode-badge]")).includes("Safe chat on"), "chat: teammates see the Safe chat badge");
+  const lines0 = (await view(host)).chat.length;
+  await p2.fill("[data-testid=chat-input]", "meet me on instagram later");
+  await p2.press("[data-testid=chat-input]", "Enter");
+  await sleep(800);
+  check((await view(host)).chat.length === lines0, "chat: Safe chat blocks free text that isn't game words");
+  await p2.fill("[data-testid=chat-input]", "try 4 on the door");
+  await p2.press("[data-testid=chat-input]", "Enter");
+  await waitView(host, (v) => v.chat.some((c) => c.text === "try 4 on the door"), "safe chat line").then(() => check(true, "chat: game words and numbers still go through"), () => check(false, "chat: safe line delivered"));
+  await host.click("[data-testid=chat-mode]");
+  await waitView(p2, (v) => (v.chatMode ?? "filtered") === "filtered", "safe chat off");
+  await p2.fill("[data-testid=chat-input]", "my email is someone@example.com ok");
+  await p2.press("[data-testid=chat-input]", "Enter");
+  const em = await waitView(host, (v) => v.chat.some((c) => c.text.includes("my email is")), "filtered line").catch(() => null);
+  check(!!em && !em.chat.some((c) => c.text.includes("@example.com")), "chat: contact details are removed from typed chat");
+  // report a teammate (stored privately for the developers)
+  await p2.click("[data-testid=people-Meera]");
+  await p2.waitForSelector("[data-testid=player-actions]");
+  await shot(p2, "10-player-actions.png");
+  await p2.click("[data-testid=pa-report-0]");
+  // the ticker shows one message at a time; wait for the confirmation to come up in the queue
+  const confirmed = await p2.waitForFunction(() => /report about/i.test(document.querySelector("[data-testid=toasts]")?.textContent ?? ""), null, { timeout: 30000 }).then(() => true, () => false);
+  check(confirmed, "chat: report a player shows a confirmation");
+  // achievements + streak
+  const w = (await view(host)).wallet;
+  check((w.achievements ?? []).includes("first_escape") && w.streak?.count === 1, `achievements: First Escape unlocked, streak ${w.streak?.count}`);
+  await host.click("[data-testid=achievements]");
+  await host.waitForSelector("[data-testid=achievements-modal]");
+  await shot(host, "10-achievements.png");
+  await host.click("[data-testid=achievements-close]");
+  check(w.tutorialDone === true, "tutorial: skipping the coach marks is saved on the server profile");
 }
 
 async function main() {
@@ -263,6 +317,28 @@ async function main() {
     await waitView(host, (v) => v.players.every((p) => p.ready) && v.selectedRoom === "lighthouse", "ready 2");
     await host.click("[data-testid=start]");
     await playRoom2d(pages, "lighthouse", "lighthouse");
+
+    await host.click("[data-testid=next-room]");
+    await waitView(host, (v) => v.phase === "lobby", "back to lobby 2");
+    for (const p of pages) await waitView(p, (v) => v.phase === "lobby", "lobby");
+    await safetyChecks(pages);
+    await host.click("[data-testid=room-select-conservatory]");
+    for (const p of pages) {
+      const pv = await view(p);
+      if (!pv.players.find((x) => x.id === pv.you).ready) await p.click("[data-testid=ready]");
+    }
+    await waitView(host, (v) => v.players.every((p) => p.ready) && v.selectedRoom === "conservatory", "ready 3");
+    await host.click("[data-testid=start]");
+    await playRoom2d(pages, "conservatory", "conservatory");
+
+    // host removes a player: they land on the menu and cannot rejoin that room
+    await host.click("[data-testid=next-room]");
+    await waitView(host, (v) => v.phase === "lobby", "back to lobby 3");
+    host.once("dialog", (d) => d.accept());
+    await host.click("[data-testid=people-Meera]");
+    await host.click("[data-testid=pa-kick]");
+    await p3.waitForSelector("[data-testid=create-room]", { timeout: 8000 }).then(() => check(true, "kick: removed player is sent back to the menu"), () => check(false, "kick: removed player back on menu"));
+    await waitView(host, (v) => v.players.length === 2, "2 players left").then(() => check(true, "kick: host sees 2 players"), () => check(false, "kick: player count"));
   } catch (e) {
     stats.failures++;
     log("ERROR", e.stack ?? e);

@@ -2,9 +2,15 @@ import type { Customization, Fact, PuzzlePublic, RoleId, RoomId, Vec2 } from "./
 import type { AnimState, Pose } from "./presence";
 import type { Anim, Facing } from "./movement";
 import type { Award } from "./awards";
+import type { ChatMode } from "./safechat";
+import type { Streak } from "./achievements";
 
-/** v2: Daily Case, lockout, awards, epilogue, share summary, notebook labels. Every v2 field is optional. */
-export const PROTOCOL_VERSION = 2;
+/**
+ * v2: Daily Case, lockout, awards, epilogue, share summary, notebook labels.
+ * v3: family-safe chat (chat mode, kick, report), achievements + streak, server tutorial flag, grid/colour inputs.
+ * Every v2/v3 field is optional.
+ */
+export const PROTOCOL_VERSION = 3;
 export const MAX_MESSAGE_BYTES = 4096;
 
 export type RoomChoice = RoomId | "random" | "daily";
@@ -36,6 +42,14 @@ export type ClientMessage =
   | { type: "next_room" }
   | { type: "abandon" }
   | { type: "buy"; itemId: string }
+  /** v3: host switches the room between filtered free chat and Safe chat (game words only). */
+  | { type: "set_chat_mode"; mode: ChatMode }
+  /** v3: host removes a player (they can't rejoin this room code). */
+  | { type: "kick"; playerId: string }
+  /** v3: report a player to the developers (stored privately with their recent chat lines). */
+  | { type: "report"; playerId: string; reason: string }
+  /** v3: the first-run tutorial was completed/skipped (saved on the profile). */
+  | { type: "tutorial_done" }
   | { type: "leave" };
 
 export interface ViewPlayer {
@@ -118,6 +132,10 @@ export interface ViewResult {
 export interface Wallet {
   coins: number;
   unlocked: string[];
+  /** v3 (optional): achievements, streak, tutorial flag from the server profile. */
+  achievements?: string[];
+  streak?: Streak;
+  tutorialDone?: boolean;
 }
 
 /** Everything one specific player is allowed to know. Built by toClientView(). */
@@ -139,6 +157,8 @@ export interface ClientView {
   serverNow: number;
   /** v2: today's Daily Case (server clock) so the lobby can label it. */
   daily?: { key: string; roomId: RoomId };
+  /** v3: "filtered" (default) or "safe" (game words only). */
+  chatMode?: ChatMode;
 }
 
 export interface ChatEntry {
@@ -166,7 +186,15 @@ export type GameEvent =
   | { e: "lockout"; puzzleId: string; until: number; seconds: number }
   | { e: "purchase"; ok: boolean; itemId: string; error?: string }
   | { e: "bonus"; coins: number }
-  | { e: "pose3d"; playerId: string; pose: Pose; t: number };
+  | { e: "pose3d"; playerId: string; pose: Pose; t: number }
+  /** v3: sent to a player the host removed, right before the socket closes (code 4005). */
+  | { e: "kicked" }
+  /** v3: achievements unlocked by the escape that just happened (sent only to that player). */
+  | { e: "achievements"; ids: string[]; streak: number }
+  /** v3: your report was received. */
+  | { e: "reported"; playerId: string }
+  /** v3: the chat mode changed. */
+  | { e: "chat_mode"; mode: ChatMode };
 
 /** Server -> client */
 export type ServerMessage =

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { toClientView, type RoomState, type ClientView } from "../src/index";
+import { ROOM_IDS, toClientView, type RoomState, type ClientView } from "../src/index";
 import { startedRoom, solveCurrentPuzzle, send } from "./helpers";
 
 function strings(v: unknown, out: string[] = []): string[] {
@@ -45,7 +45,7 @@ function assertNoLeak(s: RoomState, view: ClientView, playerId: string) {
 
 describe("no answer/seed leakage in client-bound state", () => {
   for (const n of [2, 3, 4])
-    for (const roomId of ["study", "lighthouse"] as const)
+    for (const roomId of ROOM_IDS)
       it(`${roomId}, ${n} players, every view during a full run`, () => {
         const { s, ids, ctx } = startedRoom(n, roomId);
         for (let i = 0; i < 3; i++) {

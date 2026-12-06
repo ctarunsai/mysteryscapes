@@ -11,6 +11,11 @@ import { generateValidRun } from "./generator";
 import { HINT_COIN_COST, MAX_AD_HINTS, START_HINT_TOKENS, WRONG_GUESS_PENALTY_SECONDS, bonusCoins, lockoutMs, scoreRun } from "./scoring";
 import { dailyKey, dailyRoomId, dailySeed } from "./daily";
 import { computeAwards, type Award } from "./awards";
+import { normalizeGrid } from "./puzzles/grid";
+import { filterText } from "./safety";
+import { CHAT_MODES, isSafeChatText, type ChatMode } from "./safechat";
+import type { EscapeInfo } from "./achievements";
+import { normalizeColors } from "./puzzles/colormix";
 
 export const RECONNECT_GRACE_MS = { lobby: 20_000, playing: 90_000, results: 60_000 } as const;
 const CHAT_LIMIT = { count: 6, windowMs: 5_000 };
@@ -93,12 +98,33 @@ export interface RoomState {
   chatSeq: number;
   roomsCompleted: number;
   createdAt: number;
+  /** v3 (optional for old snapshots): chat mode, removed profiles, reports already filed (reporter:target). */
+  chatMode?: ChatMode;
+  banned?: string[];
+  reports?: string[];
+}
+
+/** A player report for the developers (never contains seeds, answers or tokens). */
+export interface PlayerReport {
+  roomCode: string;
+  reporterName: string;
+  targetName: string;
+  targetProfileHash: string;
+  reason: string;
+  lines: string[]; // the reported player's recent chat lines (already filtered)
+  at: number;
 }
 
 /** Side effects the hosting server must perform (persistence). Keeps the rules pure and portable. */
 export type Effect =
   | { fx: "award"; profileId: string; amount: number; reason: string }
-  | { fx: "record_run"; record: RunRecord };
+  | { fx: "record_run"; record: RunRecord }
+  /** v3: achievements + streak for one escape (per player). */
+  | { fx: "progress"; profileId: string; playerId: string; info: EscapeInfo }
+  /** v3: store a player report privately. */
+  | { fx: "report"; report: PlayerReport }
+  /** v3: close this player's socket (host kick). */
+  | { fx: "disconnect"; playerId: string };
 
 export interface Outgoing {
   to: "all" | string; // player id
@@ -162,6 +188,7 @@ export function addPlayer(
   p: { id: string; token: string; profileId: string; customization: Customization },
   _now: number,
 ): Reply {
+  if (s.banned?.includes(p.profileId)) return fail("The host removed you from this room");
   if (s.phase !== "lobby") return fail("A run is already in progress in this room");
   if (activePlayers(s).length >= MAX_PLAYERS) return fail("Room is full (max 4 players)");
   if (s.players.some((x) => x.id === p.id)) return fail("Already in room");
@@ -259,6 +286,10 @@ export function normalizeAnswer(kind: string, raw: string): string {
       return s.replace(/\D/g, "");
     case "cipher":
       return s.toUpperCase().replace(/[^A-Z]/g, "");
+    case "grid_cells":
+      return normalizeGrid(s);
+    case "color_mix":
+      return normalizeColors(s);
     case "sequence_order":
       return s
         .split(",")
@@ -368,15 +399,48 @@ export function handleMessage(s: RoomState, playerId: string, msg: ClientMessage
     case "hint":
       return hint(s, me, msg.viaCoins ? "coins" : msg.viaAd ? "ad" : "token");
     case "chat": {
-      const text = String(msg.text ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
-      if (!text) return fail("Empty message");
+      const raw = String(msg.text ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
+      if (!raw) return fail("Empty message");
       me.chatTimes = me.chatTimes.filter((t) => ctx.now - t < CHAT_LIMIT.windowMs);
       if (me.chatTimes.length >= CHAT_LIMIT.count) return fail("Slow down a little");
+      const roomId = s.progress?.run.roomId ?? (s.selectedRoom !== "random" && s.selectedRoom !== "daily" ? s.selectedRoom : null);
+      if ((s.chatMode ?? "filtered") === "safe" && !isSafeChatText(raw, roomId))
+        return fail("Safe chat is on: use game words, numbers, codes and quick phrases.");
+      const text = filterText(raw).text;
       me.chatTimes.push(ctx.now);
       if (s.phase === "playing") bump(me, "messages");
       const entry: ChatEntry = { id: ++s.chatSeq, playerId, name: me.customization.name, text, quick: !!msg.quick, at: ctx.now };
       s.chat = [...s.chat.slice(-49), entry];
       return ok([{ to: "all", event: { e: "chat", entry } }], [], false);
+    }
+    case "set_chat_mode": {
+      if (!isHost) return fail("Only the host can change the chat mode");
+      if (!CHAT_MODES.includes(msg.mode)) return fail("Unknown chat mode");
+      if ((s.chatMode ?? "filtered") === msg.mode) return ok([], [], false);
+      s.chatMode = msg.mode;
+      const text = msg.mode === "safe" ? "The host turned on Safe chat: game words, numbers and quick phrases only." : "The host turned Safe chat off (chat is still filtered).";
+      return ok([{ to: "all", event: { e: "chat_mode", mode: msg.mode } }, { to: "all", event: { e: "info", text } }]);
+    }
+    case "kick": {
+      if (!isHost) return fail("Only the host can remove players");
+      const target = s.players.find((p) => p.id === msg.playerId && !p.left);
+      if (!target) return fail("Unknown player");
+      if (target.id === me.id) return fail("You can't remove yourself");
+      s.banned = [...new Set([...(s.banned ?? []), target.profileId])];
+      const r = removePlayer(s, target.id);
+      const events: Outgoing[] = [{ to: target.id, event: { e: "kicked" } }, ...r.events.map((e) => (e.event.e === "info" && e.event.text.endsWith("left the room") ? { ...e, event: { e: "info" as const, text: `The host removed ${target.customization.name}.` } } : e))];
+      return ok(events, [{ fx: "disconnect", playerId: target.id }]);
+    }
+    case "report": {
+      const target = s.players.find((p) => p.id === msg.playerId);
+      if (!target || target.id === me.id) return fail("Unknown player");
+      const key = `${me.id}:${target.id}`;
+      if (s.reports?.includes(key)) return ok([{ to: me.id, event: { e: "reported", playerId: target.id } }], [], false);
+      s.reports = [...(s.reports ?? []).slice(-50), key];
+      const reason = filterText(String(msg.reason ?? "").replace(/[\u0000-\u001f\u007f<>]/g, " ").trim().slice(0, 300)).text;
+      const lines = s.chat.filter((c) => c.playerId === target.id).slice(-15).map((c) => c.text);
+      const report: PlayerReport = { roomCode: s.code, reporterName: me.customization.name, targetName: target.customization.name, targetProfileHash: hashId(target.profileId), reason, lines, at: ctx.now };
+      return ok([{ to: me.id, event: { e: "reported", playerId: target.id } }], [{ fx: "report", report }], false);
     }
     case "emote": {
       if (!(EMOTES as readonly string[]).includes(msg.emote)) return fail("Unknown emote");
@@ -584,6 +648,14 @@ function submit(s: RoomState, me: PlayerState, puzzleId: string, answer: string,
     ...(pr.dailyKey ? { dailyKey: pr.dailyKey } : {}),
   };
   const effects: Effect[] = activePlayers(s).map((p) => ({ fx: "award" as const, profileId: p.profileId, amount: sc.coins, reason: "escape" }));
+  const team = activePlayers(s).length;
+  for (const p of activePlayers(s))
+    effects.push({
+      fx: "progress",
+      profileId: p.profileId,
+      playerId: p.id,
+      info: { roomId: room.id, stars: sc.stars, hintsUsed: pr.hintsUsed, wrongGuesses: pr.wrongGuesses, elapsedSeconds: Math.round(elapsed), targetSeconds: room.targetSeconds, players: team, daily: !!pr.dailyKey },
+    });
   effects.push({
     fx: "record_run",
     record: {
@@ -668,4 +740,14 @@ function pose(s: RoomState, me: PlayerState, msg: Extract<ClientMessage, { type:
 function bump(p: PlayerState, key: keyof NonNullable<PlayerState["stats"]>, n = 1): void {
   p.stats ??= { searches: 0, clues: 0, correctGuesses: 0, messages: 0, pings: 0, emotes: 0 };
   p.stats[key] += n;
+}
+
+/** FNV-1a: a short one-way tag so reports about the same guest can be grouped without storing the raw id. */
+function hashId(id: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
 }
