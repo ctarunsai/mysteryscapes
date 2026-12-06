@@ -1,0 +1,85 @@
+import type { AdProvider, InterstitialPlacement, RewardedOutcome, RewardedPlacement } from "./types";
+
+/**
+ * Ad policy, independent of the network:
+ *  - interstitials ONLY between rooms, never while a puzzle run is active, with a cooldown;
+ *  - rewarded ads only when the player explicitly asks (hint / bonus coins);
+ *  - game audio/input paused while an ad shows (onAdStart/onAdEnd hooks).
+ */
+export class AdManager {
+  private gameplayActive = false;
+  private lastInterstitialAt = -Infinity;
+  private busy = false;
+  onAdStart: () => void = () => {};
+  onAdEnd: () => void = () => {};
+  readonly log: string[] = [];
+
+  constructor(
+    readonly provider: AdProvider,
+    private cooldownMs: number,
+    private now: () => number = () => Date.now(),
+  ) {}
+
+  async init(): Promise<void> {
+    try {
+      await this.provider.init();
+    } catch (e) {
+      this.log.push(`init failed: ${String(e)}`);
+    }
+  }
+
+  setGameplay(active: boolean): void {
+    if (active === this.gameplayActive) return;
+    this.gameplayActive = active;
+    if (active) this.provider.gameplayStart?.();
+    else this.provider.gameplayStop?.();
+  }
+
+  get isGameplayActive(): boolean {
+    return this.gameplayActive;
+  }
+
+  canShowInterstitial(): boolean {
+    return !this.gameplayActive && !this.busy && this.provider.isReady() && this.now() - this.lastInterstitialAt >= this.cooldownMs;
+  }
+
+  async interstitial(placement: InterstitialPlacement): Promise<boolean> {
+    if (!this.canShowInterstitial()) {
+      this.log.push(`interstitial ${placement}: skipped (gameplay=${this.gameplayActive}, busy=${this.busy})`);
+      return false;
+    }
+    this.busy = true;
+    this.onAdStart();
+    try {
+      const shown = await this.provider.showInterstitial(placement);
+      if (shown) this.lastInterstitialAt = this.now();
+      this.log.push(`interstitial ${placement}: ${shown ? "shown" : "not shown"}`);
+      return shown;
+    } catch {
+      return false;
+    } finally {
+      this.busy = false;
+      this.onAdEnd();
+    }
+  }
+
+  canShowRewarded(): boolean {
+    return !this.busy && this.provider.isReady();
+  }
+
+  async rewarded(placement: RewardedPlacement): Promise<RewardedOutcome> {
+    if (!this.canShowRewarded()) return "unavailable";
+    this.busy = true;
+    this.onAdStart();
+    try {
+      const r = await this.provider.showRewarded(placement);
+      this.log.push(`rewarded ${placement}: ${r}`);
+      return r;
+    } catch {
+      return "unavailable";
+    } finally {
+      this.busy = false;
+      this.onAdEnd();
+    }
+  }
+}

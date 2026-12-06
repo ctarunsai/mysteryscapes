@@ -134,6 +134,7 @@ GitHub Actions runs these on every push and pull request ([`.github/workflows/ci
 - [docs/DEPLOY.md](docs/DEPLOY.md): free deployment on Cloudflare (Workers + Durable Objects + Pages), free-tier limits, and moving to AWS later.
 - [docs/ADDING_CONTENT.md](docs/ADDING_CONTENT.md): how to add puzzle types, puzzle content, rooms, story variants, and modifiers.
 - [docs/ADS.md](docs/ADS.md): the ad provider interface, placement rules, and how to set up CrazyGames, Poki, and AdSense H5.
+- [docs/3D.md](docs/3D.md): the realistic third-person 3D client (`apps/client-3d`): running it, architecture, performance budget and its Cloudflare Pages deploy.
 - [ASSETS.md](ASSETS.md): where every image, model, motion clip, font and sound comes from, and its licence.
 - [tools/characters/README.md](tools/characters/README.md): the character sprite pipeline.
 - [PROGRESS.md](PROGRESS.md): build log and status.

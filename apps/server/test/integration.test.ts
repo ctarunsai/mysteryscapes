@@ -297,4 +297,34 @@ describe("realtime extras", () => {
     await a.wait((m) => m.type === "event" && m.event.e === "chat");
     a.close();
   });
+  it("3D presence: pose3d streams are relayed as events without full state broadcasts", async () => {
+    const code = await createRoom();
+    const a = new Bot("A"), b = new Bot("B");
+    await a.join(code);
+    await b.join(code);
+    for (const x of [a, b]) x.send({ type: "set_ready", ready: true });
+    await a.waitView((v) => v.players.length === 2 && v.players.every((p) => p.ready));
+    a.send({ type: "start" });
+    await Promise.all([a, b].map((x) => x.waitView((v) => v.phase === "playing")));
+    const statesBefore = b.msgs.filter((m) => m.type === "state").length;
+    for (let i = 0; i < 5; i++) {
+      a.send({ type: "pose3d", x: i * 0.1, z: 1, ry: 0.3, anim: "walk" });
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    const poses = b.msgs.flatMap((m) => (m.type === "event" && m.event.e === "pose3d" ? [m.event] : []));
+    expect(poses.length).toBe(5);
+    expect(poses.every((p) => p.playerId === a.playerId)).toBe(true);
+    expect(poses[4].pose).toMatchObject({ x: 0.4, z: 1, ry: 0.3, anim: "walk" });
+    expect(b.msgs.filter((m) => m.type === "state").length).toBe(statesBefore); // no state spam
+    a.send({ type: "inspecting", objectId: "safe" });
+    await b.wait((m) => m.type === "event" && m.event.e === "inspecting" && m.event.objectId === "safe");
+    // the stored pose rides along on the next real state change (e.g. a chat-free change: a hint)
+    a.send({ type: "hint" });
+    const v = await b.waitView((v) => (v.run?.hints.length ?? 0) > 0);
+    expect(v.players.find((p) => p.id === a.playerId)!.pose3d).toMatchObject({ x: 0.4, z: 1, anim: "walk" });
+    expect(v.players.find((p) => p.id === a.playerId)!.inspecting).toBe("safe");
+    a.close();
+    b.close();
+  });
 });

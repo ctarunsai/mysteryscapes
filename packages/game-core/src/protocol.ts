@@ -1,4 +1,5 @@
 import type { Customization, Fact, PuzzlePublic, RoleId, RoomId, Vec2 } from "./types";
+import type { AnimState, Pose } from "./presence";
 import type { Anim, Facing } from "./movement";
 import type { Award } from "./awards";
 
@@ -23,6 +24,8 @@ export type ClientMessage =
   | { type: "pose"; x: number; y: number; facing: Facing; anim: Anim }
   /** The player opened (objectId) or closed (null) a close-up view. Teammates see that, never the private content. */
   | { type: "inspecting"; objectId: string | null }
+  /** 3D client: free-roam pose in metres on the room floor (x right, z towards the camera side), yaw ry. Relayed as "pose3d", no full state broadcast. */
+  | { type: "pose3d"; x: number; z: number; ry: number; anim?: AnimState }
   | { type: "inspect"; objectId: string }
   | { type: "submit"; puzzleId: string; answer: string }
   | { type: "hint"; viaAd?: boolean; viaCoins?: boolean }
@@ -47,6 +50,8 @@ export interface ViewPlayer {
   /** Optional (added for walking characters); older servers omit them. */
   facing?: Facing;
   anim?: Anim;
+  /** Last 3D pose (optional: only 3D clients send it). */
+  pose3d?: Pose | null;
   inspecting?: string | null;
 }
 
@@ -160,7 +165,8 @@ export type GameEvent =
   /** v2: the current device is locked for everyone until `until` (server time). */
   | { e: "lockout"; puzzleId: string; until: number; seconds: number }
   | { e: "purchase"; ok: boolean; itemId: string; error?: string }
-  | { e: "bonus"; coins: number };
+  | { e: "bonus"; coins: number }
+  | { e: "pose3d"; playerId: string; pose: Pose; t: number };
 
 /** Server -> client */
 export type ServerMessage =

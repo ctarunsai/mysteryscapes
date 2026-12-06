@@ -1,0 +1,494 @@
+import * as THREE from "three";
+import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import type { AnimState, ClientView, Pose, RoomId, ViewPlayer } from "@mysteryscapes/game-core";
+import type { Engine } from "./engine";
+import type { Assets } from "./assets";
+import { ROOM_BUILDERS, type BuiltRoom, type Interactable } from "./rooms";
+import { Character, createCharacter } from "./characters";
+import { PoseBuffer } from "./pose-buffer";
+import { makeRng } from "./variation";
+import { angleDelta, clampToBounds, moveVector, resolve, shouldSendPose } from "./movement";
+
+const PLAYER_RADIUS = 0.3;
+const WALK_SPEED = 1.7;
+const RUN_SPEED = 3.0;
+const INTERACT_RANGE = 1.05;
+
+interface Remote {
+  ch: Character;
+  buf: PoseBuffer;
+}
+
+export interface WorldCallbacks {
+  sendPose(p: Pose): void;
+  onPrompt(it: Interactable | null): void;
+  onInteract(it: Interactable): void; // E / tap / click arrival
+}
+
+/**
+ * The live 3D room: local third-person character (WASD/arrows + mouse orbit, or joystick + drag on touch),
+ * synced teammates (interpolated server-relayed poses), proximity prompts and cinematic close-ups.
+ */
+export class World {
+  room: BuiltRoom | null = null;
+  private labels: CSS2DRenderer;
+  private me: Character | null = null;
+  private myId = "";
+  private pos = new THREE.Vector3();
+  private yaw = 0;
+  private remotes = new Map<string, Remote>();
+  private loadingChars = new Set<string>();
+  // camera rig
+  private camYaw = 0;
+  /** A5 accessibility: look speed multiplier and inverted vertical look. */
+  lookSensitivity = 1;
+  invertY = false;
+  /** A3 onboarding: fired (repeatedly; caller dedupes) when the player walks or looks around. */
+  onActivity: ((what: "move" | "look") => void) | null = null;
+  private camPitch = 0.26;
+  private camDist = 3.2;
+  private camPos = new THREE.Vector3();
+  private camTarget = new THREE.Vector3();
+  private closeup: Interactable | null = null;
+  private closeupT = 0;
+  private viewShift = 0;
+  // input
+  private keys = new Set<string>();
+  joystick = { x: 0, y: 0 };
+  private dragging: { id: number; x: number; y: number; moved: number } | null = null;
+  private autoWalk: { target: THREE.Vector3; it: Interactable; until: number } | null = null;
+  private lastSent: { x: number; z: number; ry: number; anim: AnimState } | null = null;
+  private lastSentAt = 0;
+  private prompt: Interactable | null = null;
+  private sparkles = new Map<string, CSS2DObject>();
+  private raycaster = new THREE.Raycaster();
+  private disposed = false;
+  enabled = true;
+
+  constructor(private engine: Engine, private assets: Assets, private overlay: HTMLElement, private cb: WorldCallbacks) {
+    this.labels = new CSS2DRenderer();
+    this.labels.domElement.className = "labels-layer";
+    overlay.append(this.labels.domElement);
+    this.bindInput();
+    engine.onFrame = (dt, t) => this.frame(dt, t);
+    window.addEventListener("resize", this.onResize);
+    this.onResize();
+  }
+
+  private onResize = () => {
+    const c = this.engine.canvas;
+    this.labels.setSize(c.clientWidth || innerWidth, c.clientHeight || innerHeight);
+  };
+
+  async load(roomId: RoomId, runId: string, view: ClientView): Promise<void> {
+    this.myId = view.you;
+    const room = await ROOM_BUILDERS[roomId]({ assets: this.assets, rng: makeRng(`${runId}:${roomId}`), shadowSize: this.engine.shadowMapSize, shadows: this.engine.quality !== "low", richShadows: this.engine.quality === "high" });
+    if (this.disposed) return;
+    this.room = room;
+    this.engine.renderer.toneMappingExposure = room.exposure;
+    this.engine.setScene(room.scene);
+    this.engine.applyQuality(this.engine.quality);
+    const meIdx = Math.max(0, view.players.findIndex((p) => p.id === view.you));
+    const mine = view.players[meIdx];
+    const start = mine?.pose3d ? new THREE.Vector3(mine.pose3d.x, 0, mine.pose3d.z) : room.spawn[meIdx % room.spawn.length].clone();
+    this.pos.copy(start);
+    this.yaw = mine?.pose3d?.ry ?? Math.PI; // face into the room (north)
+    this.camYaw = 0;
+    this.camTarget.copy(this.lookPoint());
+    this.camPos.copy(this.desiredCam());
+    await this.syncPlayers(view);
+    for (const [id, it] of room.interactables) {
+      if (it.kind !== "hiding") continue;
+      const el = document.createElement("div");
+      el.className = "sparkle";
+      el.dataset.testid = `sparkle-${id}`;
+      const o = new CSS2DObject(el);
+      o.position.copy(it.anchor);
+      room.scene.add(o);
+      this.sparkles.set(id, o);
+    }
+    this.engine.start();
+  }
+
+  /** Characters for everyone in the view; remote poses seeded from the view when present. */
+  async syncPlayers(view: ClientView): Promise<void> {
+    if (!this.room) return;
+    const scene = this.room.scene;
+    const active = view.players.filter((p) => !p.left);
+    for (const [id, r] of this.remotes) {
+      if (!active.some((p) => p.id === id)) {
+        r.ch.dispose();
+        this.remotes.delete(id);
+      }
+    }
+    for (const [i, p] of active.entries()) {
+      const isMe = p.id === view.you;
+      const existing = isMe ? this.me : this.remotes.get(p.id)?.ch;
+      if (existing) {
+        if (existing.customization.body !== p.customization.body) {
+          // body swap is lobby-only; ignore mid-run
+        }
+        existing.setCustomization(p.customization, isMe);
+        existing.setInspecting(isMe ? null : this.labelFor(p.inspecting ?? null));
+        existing.root.visible = p.connected || isMe;
+        continue;
+      }
+      if (this.loadingChars.has(p.id)) continue;
+      this.loadingChars.add(p.id);
+      const ch = await createCharacter(this.assets, p.id, p.customization, isMe);
+      this.loadingChars.delete(p.id);
+      if (this.disposed) return;
+      scene.add(ch.root);
+      if (isMe) {
+        this.me = ch;
+        ch.root.position.copy(this.pos);
+        ch.root.rotation.y = this.yaw;
+      } else {
+        const buf = new PoseBuffer();
+        const spawn = this.room.spawn[i % this.room.spawn.length];
+        buf.push(p.pose3d ?? { x: spawn.x, z: spawn.z, ry: Math.PI, anim: "idle" });
+        this.remotes.set(p.id, { ch, buf });
+        ch.setInspecting(this.labelFor(p.inspecting ?? null));
+        ch.root.visible = p.connected;
+      }
+    }
+  }
+
+  private labelFor(id: string | null): string | null {
+    return id ? (this.room?.interactables.get(id)?.label ?? id) : null;
+  }
+
+  onRemotePose(playerId: string, pose: Pose): void {
+    if (playerId === this.myId) return;
+    this.remotes.get(playerId)?.buf.push(pose);
+  }
+
+  onRemoteInspecting(playerId: string, objectId: string | null): void {
+    this.remotes.get(playerId)?.ch.setInspecting(this.labelFor(objectId));
+  }
+
+  emote(playerId: string, text: string): void {
+    (playerId === this.myId ? this.me : this.remotes.get(playerId)?.ch)?.say(text);
+  }
+
+  ping(objectId: string, color: string): void {
+    const it = this.room?.interactables.get(objectId);
+    if (!it || !this.room) return;
+    const el = document.createElement("div");
+    el.className = "ping";
+    el.style.setProperty("--pc", color);
+    el.textContent = "❗";
+    const o = new CSS2DObject(el);
+    o.position.copy(it.anchor).add(new THREE.Vector3(0, 0.35, 0));
+    this.room.scene.add(o);
+    setTimeout(() => {
+      el.remove();
+      o.removeFromParent();
+    }, 3000);
+  }
+
+  /** Hiding spots I already searched for the current lock lose their sparkle. */
+  setSearched(mine: Set<string>): void {
+    for (const [id, o] of this.sparkles) o.element.classList.toggle("done", mine.has(id));
+  }
+
+  /* ---------------- close-ups ---------------- */
+  enterCloseup(id: string): void {
+    const it = this.room?.interactables.get(id);
+    if (!it) return;
+    this.closeup = it;
+    this.closeupT = 0;
+    this.autoWalk = null;
+    // face the object
+    this.yaw = Math.atan2(it.anchor.x - this.pos.x, it.anchor.z - this.pos.z);
+  }
+
+  exitCloseup(): void {
+    if (!this.closeup) return;
+    // put the orbit camera behind the player, looking at the object we just left
+    this.camYaw = Math.atan2(this.pos.x - this.closeup.anchor.x, this.pos.z - this.closeup.anchor.z);
+    this.closeup = null;
+  }
+
+  get inCloseup(): boolean {
+    return !!this.closeup;
+  }
+
+  /* ---------------- test / debug hooks ---------------- */
+  teleportTo(objectId: string): boolean {
+    const it = this.room?.interactables.get(objectId);
+    if (!it || !this.room) return false;
+    this.pos.set(it.reach.x, 0, it.reach.z);
+    resolve(this.pos as unknown as { x: number; z: number }, PLAYER_RADIUS, this.room.colliders, this.room.bounds);
+    this.yaw = Math.atan2(it.anchor.x - this.pos.x, it.anchor.z - this.pos.z);
+    this.camYaw = this.yaw + Math.PI;
+    return true;
+  }
+
+  walkTo(objectId: string): void {
+    const it = this.room?.interactables.get(objectId);
+    if (it) this.autoWalk = { target: it.reach.clone(), it, until: performance.now() + 8000 };
+  }
+
+  debugState() {
+    return {
+      pos: { x: this.pos.x, z: this.pos.z },
+      yaw: this.yaw,
+      prompt: this.prompt?.id ?? null,
+      closeup: this.closeup?.id ?? null,
+      closeupSettled: !!this.closeup && this.closeupT >= 1,
+      remotes: [...this.remotes.entries()].map(([id, r]) => ({ id, x: r.ch.root.position.x, z: r.ch.root.position.z, visible: r.ch.root.visible, anim: r.ch.anim })),
+      stats: this.engine.stats,
+      cam: { p: this.engine.camera.position.toArray().map((n) => +n.toFixed(2)), t: this.camTarget.toArray().map((n) => +n.toFixed(2)) },
+      quality: this.engine.quality,
+    };
+  }
+
+  /* ---------------- input ---------------- */
+  private bindInput(): void {
+    const canvas = this.engine.canvas;
+    window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onBlur);
+    canvas.addEventListener("pointerdown", this.onPointerDown);
+    window.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointerup", this.onPointerUp);
+    canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    canvas.addEventListener("contextmenu", this.onContext);
+  }
+
+  private onBlur = () => this.keys.clear();
+  private onContext = (e: Event) => e.preventDefault();
+  private onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.0025, 1.6, 5.5);
+  };
+
+  private typing(e: KeyboardEvent): boolean {
+    const t = e.target as HTMLElement | null;
+    return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+  }
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    if (!this.enabled || this.typing(e)) return;
+    const k = e.key.toLowerCase();
+    if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift", "q", "e"].includes(k) && !this.closeup) e.preventDefault();
+    if (k === "e" && !e.repeat && !this.closeup && this.prompt) {
+      this.cb.onInteract(this.prompt);
+      return;
+    }
+    this.keys.add(k);
+    if (this.autoWalk && ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) this.autoWalk = null;
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.key.toLowerCase());
+  };
+
+  private onPointerDown = (e: PointerEvent) => {
+    if (!this.enabled || this.closeup) return;
+    this.dragging = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
+  };
+
+  private onPointerMove = (e: PointerEvent) => {
+    const d = this.dragging;
+    if (!d || d.id !== e.pointerId) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    d.moved += Math.abs(dx) + Math.abs(dy);
+    const s = (e.pointerType === "touch" ? 0.008 : 0.005) * this.lookSensitivity;
+    this.camYaw -= dx * s;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + (this.invertY ? -dy : dy) * s * 0.8, 0.05, 1.05);
+    if (d.moved > 40) this.onActivity?.("look");
+  };
+
+  private onPointerUp = (e: PointerEvent) => {
+    const d = this.dragging;
+    if (!d || d.id !== e.pointerId) return;
+    this.dragging = null;
+    if (d.moved < 6) this.click(e.clientX, e.clientY);
+  };
+
+  /** Click / tap an object: walk there, then interact on arrival. */
+  private click(x: number, y: number): void {
+    if (!this.room) return;
+    const rect = this.engine.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.engine.camera);
+    const hits = this.raycaster.intersectObjects(this.room.scene.children, true);
+    for (const h of hits) {
+      const id = h.object.userData.objectId as string | undefined;
+      if (id) {
+        const it = this.room.interactables.get(id);
+        if (it) {
+          if (this.prompt?.id === id) this.cb.onInteract(it);
+          else this.autoWalk = { target: it.reach.clone(), it, until: performance.now() + 8000 };
+        }
+        return;
+      }
+      if (h.distance > 0) break; // first opaque hit was not interactive
+    }
+  }
+
+  /* ---------------- frame ---------------- */
+  /** Point the camera looks at: over the right shoulder and a little ahead, so the hero doesn't hide the room. */
+  private lookPoint(): THREE.Vector3 {
+    const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw); // camera forward on the floor
+    const rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw); // camera right
+    return new THREE.Vector3(this.pos.x + rx * 0.38 + fx * 0.5, 1.38, this.pos.z + rz * 0.38 + fz * 0.5);
+  }
+
+  private desiredCam(): THREE.Vector3 {
+    const r = this.camDist;
+    const t = this.lookPoint();
+    return t.add(new THREE.Vector3(Math.sin(this.camYaw) * Math.cos(this.camPitch) * r, Math.sin(this.camPitch) * r, Math.cos(this.camYaw) * Math.cos(this.camPitch) * r));
+  }
+
+  private frame(dt: number, t: number): void {
+    const room = this.room;
+    if (!room) return;
+    room.update(dt, t);
+    let anim: AnimState = "idle";
+    let speed = 0;
+    if (!this.closeup && this.enabled) {
+      let fwd = 0, right = 0;
+      const k = this.keys;
+      if (k.has("w") || k.has("arrowup")) fwd += 1;
+      if (k.has("s") || k.has("arrowdown")) fwd -= 1;
+      if (k.has("d") || k.has("arrowright")) right += 1;
+      if (k.has("a") || k.has("arrowleft")) right -= 1;
+      if (k.has("q")) this.camYaw += dt * 1.8;
+      fwd += -this.joystick.y;
+      right += this.joystick.x;
+      let mv = moveVector(fwd, right, this.camYaw);
+      if (fwd !== 0 || right !== 0) this.onActivity?.("move");
+      const run = k.has("shift") || Math.hypot(this.joystick.x, this.joystick.y) > 0.92;
+      if (this.autoWalk) {
+        const d = new THREE.Vector3(this.autoWalk.target.x - this.pos.x, 0, this.autoWalk.target.z - this.pos.z);
+        const dist = d.length();
+        if (dist < 0.12 || performance.now() > this.autoWalk.until) {
+          const it = this.autoWalk.it;
+          this.autoWalk = null;
+          this.yaw = Math.atan2(it.anchor.x - this.pos.x, it.anchor.z - this.pos.z);
+          if (dist < 0.6) this.cb.onInteract(it);
+        } else {
+          d.normalize();
+          mv = { x: d.x, z: d.z };
+        }
+      }
+      const mag = Math.hypot(mv.x, mv.z);
+      if (mag > 0.01) {
+        speed = (run ? RUN_SPEED : WALK_SPEED) * Math.min(1, mag);
+        this.pos.x += mv.x * speed * dt;
+        this.pos.z += mv.z * speed * dt;
+        resolve(this.pos as unknown as { x: number; z: number }, PLAYER_RADIUS, room.colliders, room.bounds);
+        const targetYaw = Math.atan2(mv.x, mv.z);
+        this.yaw += angleDelta(this.yaw, targetYaw) * Math.min(1, dt * 12);
+        anim = run ? "run" : "walk";
+      }
+    } else if (this.closeup) anim = "inspect";
+
+    if (this.me) {
+      this.me.root.position.copy(this.pos);
+      this.me.root.rotation.y = this.yaw;
+      if (this.me.anim !== anim || Math.abs(this.me.speed - speed) > 0.2) this.me.setAnim(anim, speed);
+      this.me.update(dt);
+    }
+    // send pose (throttled)
+    const now = performance.now();
+    const pose = { x: this.pos.x, z: this.pos.z, ry: this.yaw, anim };
+    if (shouldSendPose(this.lastSent, pose, now - this.lastSentAt)) {
+      this.cb.sendPose(pose);
+      this.lastSent = pose;
+      this.lastSentAt = now;
+    }
+    // remote players
+    for (const r of this.remotes.values()) {
+      const p = r.buf.sample(now);
+      if (p) {
+        const prev = r.ch.root.position.clone();
+        r.ch.root.position.set(p.x, 0, p.z);
+        r.ch.root.rotation.y = p.ry;
+        const v = prev.distanceTo(r.ch.root.position) / Math.max(dt, 1e-3);
+        if (r.ch.anim !== p.anim || Math.abs(r.ch.speed - v) > 0.3) r.ch.setAnim(p.anim, p.anim === "walk" || p.anim === "run" ? Math.max(v, 1) : 0);
+      }
+      r.ch.update(dt);
+    }
+    // proximity prompt
+    let best: Interactable | null = null;
+    if (!this.closeup) {
+      let bestScore = Infinity;
+      for (const it of room.interactables.values()) {
+        const d = Math.hypot(it.reach.x - this.pos.x, it.reach.z - this.pos.z);
+        if (d > INTERACT_RANGE) continue;
+        const facing = Math.abs(angleDelta(this.yaw, Math.atan2(it.anchor.x - this.pos.x, it.anchor.z - this.pos.z)));
+        const score = d + facing * 0.35;
+        if (score < bestScore) {
+          bestScore = score;
+          best = it;
+        }
+      }
+    }
+    if (best !== this.prompt) {
+      this.prompt = best;
+      this.cb.onPrompt(best);
+    }
+    // camera
+    const cam = this.engine.camera;
+    if (this.closeup) {
+      this.closeupT = Math.min(1, this.closeupT + dt / 0.9);
+      const k = 1 - Math.pow(1 - this.closeupT, 3);
+      this.camPos.lerp(this.closeup.focus.pos, Math.min(1, k * 0.25 + dt * 4));
+      this.camTarget.lerp(this.closeup.focus.target, Math.min(1, k * 0.25 + dt * 4));
+      // our own body would block the close-up; hide it once the camera starts its glide
+      if (this.me) this.me.root.visible = this.closeupT < 0.25;
+    } else {
+      if (this.me) this.me.root.visible = true;
+      const want = this.desiredCam();
+      clampToBounds(want as unknown as { x: number; z: number }, 0.25, room.cameraBounds ?? room.bounds);
+      want.y = THREE.MathUtils.clamp(want.y, 0.4, room.ceiling - 0.25);
+      const k = 1 - Math.exp(-dt * 8);
+      this.camPos.lerp(want, k);
+      this.camTarget.lerp(this.lookPoint(), 1 - Math.exp(-dt * 12));
+    }
+    cam.position.copy(this.camPos);
+    cam.lookAt(this.camTarget);
+    // on wide screens the close-up panel covers the right side: shift the projection so the object sits left of centre
+    const vw = this.engine.canvas.clientWidth, vh = this.engine.canvas.clientHeight;
+    const wantShift = this.closeup && vw > 900 ? 0.2 : 0;
+    this.viewShift += (wantShift - this.viewShift) * Math.min(1, dt * 5);
+    if (this.viewShift > 0.002) cam.setViewOffset(vw, vh, vw * this.viewShift, 0, vw, vh);
+    else if (cam.view?.enabled) cam.clearViewOffset();
+    for (const c of room.cutaways ?? []) {
+      const show = c.plane.distanceToPoint(this.camPos) > 0;
+      for (const o of c.objects) o.visible = show;
+    }
+    this.labels.render(room.scene, cam);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.engine.stop();
+    window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("pointermove", this.onPointerMove);
+    window.removeEventListener("pointerup", this.onPointerUp);
+    window.removeEventListener("resize", this.onResize);
+    window.removeEventListener("blur", this.onBlur);
+    const c = this.engine.canvas;
+    c.removeEventListener("pointerdown", this.onPointerDown);
+    c.removeEventListener("wheel", this.onWheel);
+    c.removeEventListener("contextmenu", this.onContext);
+    this.engine.onFrame = () => {};
+    this.room?.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.geometry?.dispose();
+    });
+    this.labels.domElement.remove();
+    for (const r of this.remotes.values()) r.ch.dispose();
+    this.me?.dispose();
+  }
+}
+
+export type { ViewPlayer };
