@@ -6,3 +6,5 @@
 - 23:01 commit: client Connection rewrite (both) + away rendering 2D/3D
 - 23:03 commit: 2D clue discovery UI
 - 23:03 commit: 2D clue discovery UI; lint clean
+- 23:04 commit: 3D clue discovery UI
+- 23:06 e2e/playtest1.mjs written (MODE=2d|3d); running 2d

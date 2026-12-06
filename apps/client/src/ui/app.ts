@@ -130,6 +130,9 @@ export class App {
         return sceneHook()?.moodName ?? "";
       },
       goInspect: (id: string) => sceneHook()?.goInspect(id),
+      get glinting() {
+        return sceneHook()?.glinting ?? [];
+      },
       walkTo: (x: number, y: number) => sceneHook()?.walkTo({ x, y }),
       drop,
       adLog: ads.log,
