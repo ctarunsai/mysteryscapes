@@ -22,7 +22,7 @@ async function main() {
   const errors = [];
   const names = ["Asha", "Ravi", "Meera", "Karthik"];
   const pages = [];
-  const q = "ads=dev&adms=400&adcooldown=0";
+  const q = "ads=dev&adms=400&adcooldown=0&adfirst=0&tutorial=0";
   for (let i = 0; i < 4; i++) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await ctx.newPage();

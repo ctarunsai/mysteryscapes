@@ -1,4 +1,4 @@
-import { AD_PROVIDER, ADSENSE_CLIENT, DEV_AD_MS, INTERSTITIAL_COOLDOWN_MS, type AdProviderName } from "../config";
+import { AD_PROVIDER, ADSENSE_CLIENT, DEV_AD_MS, INTERSTITIAL_COOLDOWN_MS, INTERSTITIAL_FIRST_ROOMS, type AdProviderName } from "../config";
 import { AdManager } from "./manager";
 import { DevMockAdProvider, NoAdsProvider } from "./dev-mock";
 import { AdSenseH5AdProvider, CrazyGamesAdProvider, PokiAdProvider } from "./portals";
@@ -20,7 +20,7 @@ export function createAdProvider(name: AdProviderName): AdProvider {
 }
 
 export function createAdManager(): AdManager {
-  return new AdManager(createAdProvider(AD_PROVIDER), INTERSTITIAL_COOLDOWN_MS);
+  return new AdManager(createAdProvider(AD_PROVIDER), INTERSTITIAL_COOLDOWN_MS, () => Date.now(), INTERSTITIAL_FIRST_ROOMS);
 }
 
 export { AdManager };

@@ -36,7 +36,7 @@ class AudioEngine {
     if (!AC) return null;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.8;
+    this.master.gain.value = this.gainValue();
     this.master.connect(this.ctx.destination);
     this.ambBus = this.ctx.createGain();
     this.ambBus.gain.value = 0.55;
@@ -48,10 +48,21 @@ class AudioEngine {
     return this.ctx;
   }
 
+  /** 0..1 master volume from the settings drawer. */
+  volume = 0.8;
+  private gainValue(): number {
+    return this.muted ? 0 : this.volume;
+  }
+
+  setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.gainValue(), this.ctx.currentTime, 0.05);
+  }
+
   toggleMute(): void {
     this.muted = !this.muted;
     localStorage.setItem(MUTE_KEY, this.muted ? "1" : "0");
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.8, this.ctx.currentTime, 0.05);
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.gainValue(), this.ctx.currentTime, 0.05);
     this.onChange();
   }
 

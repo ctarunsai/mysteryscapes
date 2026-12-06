@@ -4,7 +4,8 @@
  * Everything is drawn in a fixed 960x540 "virtual canvas" that is scaled to fit, so overlays line up with the art.
  */
 import { vigenereDecrypt, type ClientView, type PuzzlePublic, type RoomId, type ViewClue } from "@mysteryscapes/game-core";
-import { getRoom } from "@mysteryscapes/game-core";
+import { getRoom, symbolName } from "@mysteryscapes/game-core";
+import { T } from "./strings";
 import { h } from "./dom";
 import { LAYOUTS, EMPTY_LINES } from "../game/layouts";
 import { audio } from "../audio";
@@ -76,6 +77,8 @@ export interface CloseupHost {
   objectId: string;
   view: () => ClientView | null;
   submit(puzzleId: string, answer: string): void;
+  /** Server-clock now (for the lockout countdown). */
+  serverNow(): number;
   search(objectId: string): void;
   solvedObjects(): Set<string>;
   close(): void;
@@ -106,6 +109,14 @@ export class Closeup {
     this.label = obj?.label ?? host.objectId;
     this.kind = obj?.kind ?? "hiding";
     this.canvas = h("div", { class: "cu-canvas" });
+    // double-tap / double-click to lean in closer on small screens (and pinch, via the browser, stays allowed)
+    this.canvas.addEventListener("dblclick", (e) => {
+      if ((e.target as HTMLElement).closest("button,input")) return;
+      const r = this.canvas.getBoundingClientRect();
+      this.zoom = this.zoom ? null : { dx: (e.clientX - r.left) / r.width - 0.5, dy: (e.clientY - r.top) / r.height - 0.5 };
+      this.canvas.classList.toggle("zoomed", !!this.zoom);
+      this.fit();
+    });
     this.stageLayer = h("div", { class: "cu-stage" }, this.canvas);
     this.caption = h("div", { class: "cu-caption" });
     this.controls = h("div", { class: "cu-controls" });
@@ -145,7 +156,8 @@ export class Closeup {
   private fit(): void {
     const r = this.stageLayer.getBoundingClientRect();
     const s = Math.min(r.width / CW, r.height / CH);
-    this.canvas.style.transform = `translate(-50%,-50%) scale(${s})`;
+    const z = this.zoom;
+    this.canvas.style.transform = z ? `translate(${-50 - z.dx * 180 * s}%,${-50 - z.dy * 180 * s}%) scale(${s * 1.8})` : `translate(-50%,-50%) scale(${s})`;
   }
 
   /** Called after the server answered our search. */
@@ -165,11 +177,11 @@ export class Closeup {
     const isDevice = this.kind === "device";
     const active = isDevice && cur?.objectId === this.host.objectId ? cur : null;
     const sig = [this.searching, clues.map((c) => c.id).join(), active?.id ?? "", run.solved.length, run.puzzleIndex].join("|");
-    if (sig === this.renderedSig) return;
+    if (sig === this.renderedSig) return this.paintLock();
     // keep a half-entered answer when only unrelated state changed
     if (active && this.puzzleId === active.id && this.renderedSig.split("|")[2] === active.id) {
       this.renderedSig = sig;
-      return;
+      return this.paintLock();
     }
     this.renderedSig = sig;
     this.puzzleId = active?.id ?? null;
@@ -184,6 +196,32 @@ export class Closeup {
     else this.renderIdleDevice(v);
     this.canvas.append(h("div", { class: "cu-vignette" }));
     requestAnimationFrame(() => this.fit());
+    this.paintLock();
+  }
+
+  private zoom: { dx: number; dy: number } | null = null;
+  private lockTimer = 0;
+  private lockBanner: HTMLElement | null = null;
+  /** Team-wide lockout after repeated wrong codes: disable the submit button and show the same countdown everywhere. */
+  private paintLock(): void {
+    const run = this.host.view()?.run;
+    const active = run?.current && run.current.objectId === this.host.objectId && this.kind === "device";
+    const left = active && run?.lockedUntil ? Math.ceil((run.lockedUntil - this.host.serverNow()) / 1000) : 0;
+    const btns = this.el.querySelectorAll<HTMLButtonElement>("[data-testid=submit-answer]");
+    btns.forEach((b) => (b.disabled = left > 0));
+    if (left > 0) {
+      if (!this.lockBanner) {
+        this.lockBanner = h("div", { class: "cu-lock", testid: "lockout", role: "status", "aria-live": "polite" });
+        this.controls.prepend(this.lockBanner);
+      }
+      this.lockBanner.textContent = `🔒 ${T.lockedFor(left)}`;
+      window.clearTimeout(this.lockTimer);
+      this.lockTimer = window.setTimeout(() => this.paintLock(), 250);
+    } else {
+      this.lockBanner?.remove();
+      this.lockBanner = null;
+      if (active && (run?.strikes ?? 0) === 2 && !this.el.querySelector(".cu-lock-warn")) this.controls.prepend(h("div", { class: "cu-lock-warn muted small" }, T.lockWarn));
+    }
   }
 
   /** Generic spots: zoom the room photo onto the object as the backdrop. */
@@ -386,7 +424,7 @@ export class Closeup {
       "div",
       { class: "cu-tokens" },
       ...palette.map((s, i) =>
-        h("button", { class: "glyph token", testid: `glyph-${i}`, title: s, onclick: () => {
+        h("button", { class: "glyph token", testid: `glyph-${i}`, title: symbolName(s), "aria-label": symbolName(s), onclick: () => {
           if (picked.length >= len) return;
           picked.push(s);
           draw();
@@ -396,7 +434,7 @@ export class Closeup {
             void lamp.offsetWidth;
             lamp.classList.add("on");
           }
-        } }, s),
+        } }, h("span", { class: "g" }, s), h("small", { class: "g-name" }, symbolName(s))),
       ),
     );
     this.controls.append(
@@ -503,6 +541,7 @@ export class Closeup {
   }
 
   destroy(): void {
+    window.clearTimeout(this.lockTimer);
     this.ro.disconnect();
     window.removeEventListener("keydown", this.onKey);
     this.el.remove();

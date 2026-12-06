@@ -106,6 +106,9 @@ async function playRoom2d(pages, roomId, tag) {
   await closeCloseup(host);
 
   for (let i = 0; i < 3; i++) {
+    if (i === 0) {
+      for (const p of pages) if (await p.locator("[data-testid=coach]:visible").count()) await p.click("[data-testid=coach-skip]");
+    }
     const v0 = await waitView(host, (v) => v.run?.puzzleIndex === i, `puzzle ${i}`);
     const pub = v0.run.current;
     log(`${tag} lock ${i + 1}/3: ${pub.kind} at ${pub.objectId}`);
@@ -132,6 +135,10 @@ async function playRoom2d(pages, roomId, tag) {
     const solver = pages[i % pages.length];
     await solver.click("[data-testid=goto-device]");
     await closeupOpen(solver, pub.objectId);
+    if (i === 1) {
+      const old = await Promise.all(pages.map((p) => p.locator("[data-testid=clue-old]").count()));
+      check(old.some((n) => n > 0), `${tag}: notebook keeps clues from the opened lock (earlier-lock group)`);
+    }
     if (i === 0) {
       // one wrong attempt to show the "+15 s" feedback
       const wrong = pub.input.type === "digits" ? (answer === "0000" ? "1111" : "0000").slice(0, pub.input.length) : null;
@@ -141,6 +148,21 @@ async function playRoom2d(pages, roomId, tag) {
         await solver.waitForSelector("[data-testid=closeup-wrong]", { timeout: 5000 }).then(() => check(true, `${tag}: wrong code shows “+15 s” stamp`), () => check(false, `${tag}: wrong-code stamp`));
         await shot(solver, `${tag}-07-wrong-code.png`);
         await sleep(400);
+        if (tag === "lighthouse") {
+          // two more wrong codes jam the lock for everyone (escalating lockout)
+          for (let k = 0; k < 2; k++) {
+            await sleep(1000);
+            await solver.fill("[data-testid=answer-digits]", wrong);
+            await solver.click("[data-testid=submit-answer]");
+          }
+          const jammed = await solver.waitForSelector("[data-testid=lockout]", { timeout: 5000 }).then(() => true, () => false);
+          const disabled = jammed && (await solver.$eval("[data-testid=submit-answer]", (b) => b.disabled));
+          check(jammed && disabled, `${tag}: 3 wrong codes jam the lock (countdown shown, submit disabled)`);
+          const lv = await view(pages[1]);
+          check(!!lv.run.lockedUntil, `${tag}: teammates get the same lock countdown`);
+          await shot(solver, `${tag}-07b-lockout.png`);
+          await sleep(5600);
+        }
       }
     }
     await enterOnDevice(solver, pub, answer);
@@ -154,7 +176,19 @@ async function playRoom2d(pages, roomId, tag) {
   for (const p of pages) await waitView(p, (v) => v.phase === "results", `${tag} results`);
   const r = (await view(host)).result;
   check(r.escaped, `${tag}: escaped with ${r.stars}★ (score ${r.score})`);
-  await sleep(800);
+  check((r.epilogue?.length ?? 0) >= 3 && (await host.locator("[data-testid=epilogue]").count()) === 1, `${tag}: Case Closed epilogue on results`);
+  const awards = await host.locator("[data-testid=award]").count();
+  check(awards === 3, `${tag}: team awards for every player (${awards})`);
+  const share = await host.textContent("[data-testid=share-text]");
+  check(/Mysteryscapes: .*⭐.*\n🔍.*🚪/s.test(share) && !share.includes(r.storyId), `${tag}: spoiler-free share text (${share.split("\n")[1]})`);
+  check((await host.textContent("[data-testid=results]")).includes("Created by Shivani, Karteek & Tarun"), `${tag}: credits on the results screen`);
+  if (tag === "study") {
+    await p2.click("[data-testid=fb-star-5]");
+    await p2.fill("[data-testid=qr-note]", "Loved the lighthouse vibes");
+    await p2.click("[data-testid=qr-send]");
+    await p2.waitForSelector("[data-testid=qr-thanks]", { timeout: 5000 }).then(() => check(true, `${tag}: quick star rating sent from results`), () => check(false, `${tag}: quick rating`));
+  }
+  await sleep(4500); // let the typewriter epilogue finish
   await shot(host, `${tag}-09-results.png`);
 }
 
@@ -180,6 +214,17 @@ async function main() {
     await host.click("[data-testid=opt-color-ruby]");
     await sleep(800);
     await shot(host, "00-menu.png");
+    check((await host.textContent("[data-testid=credits-line]")).includes("Created by Shivani, Karteek & Tarun"), "menu: creator credits line");
+    await host.click("[data-testid=open-credits]");
+    await host.waitForSelector("[data-testid=credits]");
+    check(/CC0/.test(await host.textContent("[data-testid=credits]")), "credits panel lists asset licences");
+    await shot(host, "00-credits.png");
+    await host.click("[data-testid=credits-close]");
+    await host.click("[data-testid=menu-report-bug]");
+    await host.fill("[data-testid=fb-text]", "E2E: the <b>bookshelf</b> prompt flickers");
+    await shot(host, "00-feedback-form.png");
+    await host.click("[data-testid=fb-send]");
+    await host.waitForSelector("[data-testid=feedback-form]", { state: "detached", timeout: 5000 }).then(() => check(true, "menu: bug report sent (thank-you toast)"), () => check(false, "menu: bug report sent"));
     await host.click("[data-testid=create-room]");
     const code = (await waitView(host, (v) => v.phase === "lobby", "lobby")).roomCode;
     const colors = ["mint", "violet"];
@@ -197,7 +242,13 @@ async function main() {
     for (const p of pages) await p.click("[data-testid=ready]");
     await waitView(host, (v) => v.players.length === 3 && v.players.every((p) => p.ready), "ready");
     await sleep(1000);
+    check((await host.locator("[data-testid=room-select-daily]").count()) === 1, "lobby: Daily Case card");
+    check((await host.locator("[data-testid=invite]").count()) === 1, "lobby: one-tap Invite friends button");
     await shot(host, "00-lobby.png");
+    await host.click("[data-testid=settings]");
+    await host.waitForSelector("[data-testid=settings-modal]");
+    await shot(host, "00-settings.png");
+    await host.click("[data-testid=settings-close]");
     await host.click("[data-testid=start]");
     await playRoom2d(pages, "study", "study");
 

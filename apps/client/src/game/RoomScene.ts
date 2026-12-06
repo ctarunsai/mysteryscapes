@@ -201,6 +201,8 @@ export class RoomScene extends Phaser.Scene {
       if (mood.hue) cm.hue(mood.hue, true);
     }
     cam.postFX?.addVignette(0.5, 0.5, 0.92 - mood.vignette * 0.4, mood.vignette);
+    // reduced motion (settings): keep the lighting look, drop flicker, particles, drifting mist and lightning flashes
+    const calm = document.documentElement.classList.contains("reduced-motion");
     // warm light pools that breathe/flicker (fire, lamps)
     for (const l of this.layout.lights) {
       const glow = this.add.image(l.x, l.y, "glow").setTint(l.color).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(l.r * 2, l.r * 2).setAlpha(0.22).setDepth(15_000);
@@ -208,9 +210,9 @@ export class RoomScene extends Phaser.Scene {
       const flick = () => {
         this.tweens.add({ targets: glow, alpha: 0.16 + Math.random() * (0.1 + mood.flicker), duration: 90 + Math.random() * 260, ease: "Sine.easeInOut", onComplete: flick });
       };
-      flick();
+      if (!calm) flick();
     }
-    if (mood.dust) {
+    if (mood.dust && !calm) {
       const p = this.add.particles(0, 0, "mote", {
         x: { min: 0, max: WORLD.width }, y: { min: 40, max: WORLD.height - 40 }, lifespan: 9000, speedX: { min: -4, max: 4 }, speedY: { min: -3, max: 2 },
         scale: { min: 0.4, max: 1.1 }, alpha: { start: 0, end: 0, ease: (t: number) => Math.sin(t * Math.PI) }, frequency: 260, quantity: 1, blendMode: "ADD",
@@ -220,7 +222,7 @@ export class RoomScene extends Phaser.Scene {
       p.setParticleAlpha({ start: 0.55, end: 0 });
       this.built.push(p);
     }
-    if (mood.rain) {
+    if (mood.rain && !calm) {
       // rain beyond the porthole / windows only: thin streaks masked to the window area
       const win = this.layout.hotspots.porthole;
       if (win) {
@@ -235,11 +237,11 @@ export class RoomScene extends Phaser.Scene {
     if (mood.mist) {
       for (let i = 0; i < 5; i++) {
         const m = this.add.image(Math.random() * WORLD.width, 470 + Math.random() * 60, "glow").setTint(0xb8c8d8).setAlpha(0.13).setDisplaySize(420, 120).setDepth(14_000);
-        this.tweens.add({ targets: m, x: m.x + (Math.random() < 0.5 ? -1 : 1) * 160, duration: 14000 + Math.random() * 8000, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+        if (!calm) this.tweens.add({ targets: m, x: m.x + (Math.random() < 0.5 ? -1 : 1) * 160, duration: 14000 + Math.random() * 8000, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
         this.built.push(m);
       }
     }
-    if (mood.lightning) {
+    if (mood.lightning && !calm) {
       const strike = () => {
         const t = this.time.delayedCall(9000 + Math.random() * 16000, () => {
           this.tweens.chain({

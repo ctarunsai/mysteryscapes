@@ -1,5 +1,7 @@
 # Mysteryscapes
 
+*Created by Shivani, Karteek & Tarun.*
+
 > Four friends, one locked room. Everyone sees a different piece of the mystery, so nobody escapes alone, and the room is never the same twice.
 
 Mysteryscapes is a **co-op online escape-room game for 2–4 players** that runs in the browser. You don't download anything. One player creates a room and shares the 5-character room code, and friends anywhere in the world join it. Everyone sees the **same synced room**, and each player also gets **private clues** that only they can read. The team has to talk, combine clues, and crack the locks to get out.
@@ -135,3 +137,14 @@ GitHub Actions runs these on every push and pull request ([`.github/workflows/ci
 - [ASSETS.md](ASSETS.md): where every image, model, motion clip, font and sound comes from, and its licence.
 - [tools/characters/README.md](tools/characters/README.md): the character sprite pipeline.
 - [PROGRESS.md](PROGRESS.md): build log and status.
+
+
+## Credits
+
+**Created by Shivani, Karteek & Tarun.**
+
+Asset sources and licences are in [ASSETS.md](ASSETS.md) (MakeHuman/MPFB CC0 characters, CMU motion capture, SIL OFL fonts, project-made room art and synthesised audio); the in-game Credits panel shows the same list.
+
+## Player feedback
+
+Players can rate the game, report bugs and share ideas from the menu and the results screen. The API, storage and how to read feedback with an `ADMIN_TOKEN` are in [docs/FEEDBACK.md](docs/FEEDBACK.md).

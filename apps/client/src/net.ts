@@ -105,3 +105,15 @@ export class Connection {
     this.setStatus("closed");
   }
 }
+
+/** POST /api/feedback. Resolves to an error message, or null on success. */
+export async function sendFeedback(payload: import("@mysteryscapes/game-core").FeedbackPayload): Promise<string | null> {
+  try {
+    const r = await fetch(apiUrl("/api/feedback"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    if (r.ok) return null;
+    const j = (await r.json().catch(() => ({}))) as { error?: string };
+    return j.error ?? `Could not send (${r.status})`;
+  } catch {
+    return "Can't reach the server right now";
+  }
+}
