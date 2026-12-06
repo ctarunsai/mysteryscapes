@@ -108,7 +108,8 @@ async function wsLatency() {
   await new Promise((r, j) => (ws.once("open", r), ws.once("error", j)));
   out.connect = Date.now() - tOpen;
   ws.send(JSON.stringify({ type: "hello", profileId: `live-latency-${Date.now().toString(36)}`, customization: { name: "Probe", color: "mint", body: "round", hat: "none" } }));
-  await wait((m) => m.type === "welcome");
+  out.protocol = (await wait((m) => m.type === "welcome")).protocol;
+  out.roomCode = roomCode;
   // round trip = client message -> Durable Object -> state broadcast back (ready toggles are not rate limited)
   for (let i = 0; i < 15; i++) {
     const ready = i % 2 === 0;
@@ -187,6 +188,30 @@ async function main() {
     lat.wsChat = stat(l.chat);
     lat.connect = l.connect;
     record("CORS: API allows the Pages origin", l.cors === "*" || l.cors === BASE, `allow-origin=${l.cors}; preflight ${l.preflight.status} ${l.preflight.allow}`);
+    record("server speaks protocol v2", l.protocol === 2, `welcome.protocol=${l.protocol}`);
+    // origin allow-list: other sites can neither create rooms nor open sockets
+    const evil = "https://evil.example";
+    const evilPost = await fetch(`${SERVER}/api/rooms`, { method: "POST", headers: { Origin: evil } });
+    const evilWs = await new Promise((res) => {
+      const w = new WebSocket(`${SERVER.replace(/^http/, "ws")}/ws/${l.roomCode}`, { headers: { Origin: evil } });
+      w.once("open", () => (w.close(), res("opened")));
+      w.once("unexpected-response", (_q, r) => res(`refused ${r.statusCode}`));
+      w.once("error", (e) => res(`error ${e.message}`));
+    });
+    record("origin check: foreign Origin refused for room creation and WebSocket", evilPost.status === 403 && evilWs !== "opened", `POST ${evilPost.status}, WS ${evilWs}`);
+    // feedback: submit one clearly-labelled test entry, read it back through the admin endpoint
+    const fbText = `[LIVE TEST - ignore] automated check ${new Date().toISOString()}`;
+    const fbPost = await fetch(`${SERVER}/api/feedback`, { method: "POST", headers: { Origin: BASE, "Content-Type": "application/json" }, body: JSON.stringify({ kind: "idea", client: "2d", text: fbText + " <b>html stripped?</b>", roomId: "study", protocolVersion: 2, viewport: "1440x900", userAgent: "live-test", guestId: "fb_livetest_probe" }) });
+    const fbJson = await fbPost.json().catch(() => ({}));
+    record("feedback: POST /api/feedback accepted", fbPost.status === 201 && !!fbJson.id, `status ${fbPost.status} id ${fbJson.id ?? fbJson.error}`);
+    const fbAnon = await fetch(`${SERVER}/api/feedback`);
+    record("feedback: admin GET refused without the token", fbAnon.status === 401, `status ${fbAnon.status}`);
+    if (process.env.ADMIN_TOKEN) {
+      const fbGet = await fetch(`${SERVER}/api/feedback?limit=20&kind=idea`, { headers: { Authorization: `Bearer ${process.env.ADMIN_TOKEN}` } });
+      const items = fbGet.ok ? (await fbGet.json()).items : [];
+      const mine = items.find((x) => x.id === fbJson.id);
+      record("feedback: admin GET returns the test entry, HTML stripped, guest id hashed", !!mine && !/[<>]/.test(mine.text) && !JSON.stringify(mine).includes("fb_livetest_probe"), mine ? `"${mine.text}"` : `status ${fbGet.status}`);
+    } else record("feedback: admin GET (ADMIN_TOKEN not provided to the test)", false);
     record("WebSocket round-trip latency measured (box → Cloudflare edge)", lat.wsChat.median < 1500, `message→state round trip median ${lat.wsChat.median} ms, p95 ${lat.wsChat.p95} ms; /api/health median ${lat.http.median} ms; WS connect ${l.connect} ms`);
 
     // ---------- A. Two players, both rooms, join by typed code ----------
@@ -321,6 +346,7 @@ async function main() {
     record("mobile viewport: game canvas renders on screen", !!canvasBox && canvasBox.width > 200 && canvasBox.x >= -1, canvasBox ? `${Math.round(canvasBox.width)}×${Math.round(canvasBox.height)}` : "missing");
     const scrollY = await b3.page.evaluate(() => window.scrollY);
     const cluePanel = await b3.page.locator("[data-testid=clue-list-empty], [data-testid=clue-list]").count();
+    record("mobile viewport: bottom-sheet tabs + first-run coach shown", await b3.page.locator(".side-tabs").isVisible(), `coach ${await b3.page.locator("[data-testid=coach]:visible").count() ? "shown" : "not shown"}`);
     record("mobile viewport: play screen opens at the top with the clue panel rendered", scrollY === 0 && cluePanel === 1, `scrollY ${scrollY}, clue panel ${cluePanel ? "shown" : "missing"}`);
     await shot(b3.page, "B02-mobile-in-game.png");
     const firstHiding = getRoom("study").objects.find((o) => o.kind === "hiding").id;
@@ -334,6 +360,13 @@ async function main() {
         await b2.page.click("[data-testid=quick-0]");
         await waitView(b3.page, (v) => v.chat.length >= 1, "quick phrase on phone");
         await shot(b3.page, "B03-mobile-clues-chat.png");
+        const spot = getRoom("study").objects.filter((o) => o.kind === "hiding")[1].id;
+        await b3.page.tap(`[data-testid=search-${spot}]`);
+        await b3.page.waitForSelector(`[data-testid=closeup][data-object=${spot}]`, { timeout: 60000 }).catch(() => {});
+        await sleep(1500);
+        await shot(b3.page, "B03b-mobile-closeup.png");
+        await b3.page.keyboard.press("Escape");
+        await sleep(500);
       },
     }, onAnswerFor("B", "B-study"));
     const rB = (await view(b1.page)).result;

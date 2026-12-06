@@ -129,10 +129,14 @@ export async function assertNoInterstitial(pages, when) {
   for (const p of pages) if ((await p.locator("[data-testid=ad-overlay-interstitial]").count()) > 0) check(false, `no interstitial during ${when}`);
 }
 
+let lockoutDone = false;
 export async function playRoom(pages, roomId, label, extras = {}, onAnswer = null) {
   const [host] = pages;
   for (const p of pages) await waitView(p, (v) => v.phase === "playing" && v.run?.roomId === roomId, `${label} playing`);
   check(true, `${label}: all ${pages.length} players are in the shared room (${roomId})`);
+  // first-run coach marks are non-blocking, but tests click the canvas: put them away
+  await sleep(500);
+  for (const p of pages) if (await p.locator("[data-testid=coach]:visible").count()) await p.click("[data-testid=coach-skip]").catch(() => {});
   for (let i = 0; i < 3; i++) {
     const v0 = await waitView(host, (v) => v.run?.puzzleIndex === i, `puzzle ${i}`);
     const pub = v0.run.current;
@@ -159,6 +163,22 @@ export async function playRoom(pages, roomId, label, extras = {}, onAnswer = nul
     await assertNoInterstitial(pages, `${label} lock ${i + 1}`);
     if (onAnswer) onAnswer(pub, answer, Date.now());
     const submitter = pages[i % pages.length];
+    if (process.env.E2E_LOCKOUT && !lockoutDone && pub.input.type === "digits") {
+      lockoutDone = true;
+      // 3 wrong codes on a digit lock jam it for the whole team (escalating lockout, protocol v2)
+      const wrong = (answer[0] === "0" ? "1" : "0").repeat(pub.input.length);
+      for (let k = 0; k < 3; k++) {
+        await enterAnswer(submitter, pub, wrong);
+        await sleep(1000);
+      }
+      const jammed = await submitter.waitForSelector("[data-testid=lockout]", { timeout: 6000 }).then(() => true, () => false);
+      const disabled = jammed && (await submitter.$eval("[data-testid=submit-answer]", (b) => b.disabled));
+      const other = await view(pages[(i + 1) % pages.length]);
+      check(jammed && disabled && !!other.run.lockedUntil, `${label}: 3 wrong codes jam the ${pub.objectId} for everyone (countdown, submit disabled)`);
+      await shot(submitter, `${label.replace(/\W+/g, "-")}-lockout.png`);
+      await waitView(host, (v) => !v.run.lockedUntil || v.run.lockedUntil < v.serverNow, "lock released", 15000).catch(() => {});
+      await sleep(5500);
+    }
     await enterAnswer(submitter, pub, answer);
     if (i < 2) await waitView(host, (v) => v.run?.puzzleIndex === i + 1, "advance");
     await sleep(1600);
