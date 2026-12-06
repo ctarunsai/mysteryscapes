@@ -1,11 +1,13 @@
 import {
-  COSMETICS, EMOTES, QUICK_PHRASES, ROLES, ROOMS, ROOM_IDS, HINT_COIN_COST, MAX_PLAYERS, getRoom, colorHex,
+  COSMETICS, EMOTES, QUICK_PHRASES, ROLES, ROOMS, ROOM_IDS, HINT_COIN_COST, MAX_PLAYERS, getRoom, colorHex, dailyLabel,
   type ClientView, type Customization, type GameEvent, type ServerMessage, type CosmeticItem,
 } from "@mysteryscapes/game-core";
 import { h, clear, fmtTime } from "./dom";
 import { closeupPanel } from "./closeup";
 import { loadPrefs, savePrefs, applyPrefsToDocument, loadAdStats, saveAdStats, canShowInterstitial, LowFpsWatch, type Prefs } from "./prefs";
 import { TUTORIAL_STEPS } from "./tutorial-steps";
+import { sendFeedback, runSeedHash, FEEDBACK_MAX, type FeedbackKind } from "./feedback";
+import { CREATORS, licenseRows, assetRows } from "./credits";
 import { shareText, groupCluesByLock, lockoutSecondsFromError, AWARD_NAMES, type ResultExtras } from "./extras";
 
 type ViewResultX = NonNullable<ClientView["result"]> & ResultExtras;
@@ -214,6 +216,11 @@ export class App {
   }
 
   private onEvent(e: GameEvent): void {
+    if (e.e === "lockout") {
+      this.lockUntil = e.until - this.clockSkew;
+      this.refreshCloseup(true);
+      return;
+    }
     switch (e.e) {
       case "pose3d":
         this.world?.onRemotePose(e.playerId, e.pose);
@@ -413,6 +420,18 @@ export class App {
             h("p", { class: "muted small" }, "Prefer the classic top-down board? It shares rooms with this one."),
           ),
         ),
+        h(
+          "footer",
+          { class: "menu-foot" },
+          h("p", { class: "creators", testid: "creators" }, CREATORS),
+          h(
+            "div",
+            { class: "row foot-links" },
+            h("button", { class: "btn ghost small", testid: "open-credits", onclick: () => this.openCredits() }, "Credits"),
+            h("button", { class: "btn ghost small", testid: "open-feedback", onclick: () => this.openFeedback("idea") }, "Send feedback"),
+            h("button", { class: "btn ghost small", testid: "open-bug", onclick: () => this.openFeedback("bug") }, "Report a bug"),
+          ),
+        ),
       ),
     );
   }
@@ -500,12 +519,12 @@ export class App {
     const roomPick = h(
       "div",
       { class: "room-pick" },
-      ...[...ROOM_IDS, "random" as const].map((id) =>
+      ...[...(v.daily ? (["daily"] as const) : []), ...ROOM_IDS, "random" as const].map((id) =>
         h(
           "button",
           { class: `room-opt room-${id}${v.selectedRoom === id ? " sel" : ""}`, testid: `room-select-${id}`, disabled: !isHost, onclick: () => this.send({ type: "select_room", roomId: id }) },
-          h("b", {}, id === "random" ? "Surprise me" : ROOMS[id].name),
-          h("small", {}, id === "random" ? "Random room" : ROOMS[id].tagline),
+          h("b", {}, id === "daily" ? `📅 Daily Case · ${dailyLabel(v.daily!.key)}` : id === "random" ? "Surprise me" : ROOMS[id].name),
+          h("small", {}, id === "daily" ? `Today's shared case: ${ROOMS[v.daily!.roomId].name}. Same puzzle for every team your size.` : id === "random" ? "Random room" : ROOMS[id].tagline),
         ),
       ),
     );
@@ -943,11 +962,11 @@ export class App {
       body.replaceChildren(
         cur ? h("div", { class: "current-lock", testid: "puzzle-panel" }, h("div", { class: "eyebrow" }, `Lock ${run.puzzleIndex + 1} · at the ${label(cur.objectId)}`), h("h3", {}, cur.title), h("p", {}, cur.prompt), h("button", { class: "btn small", onclick: () => this.world?.walkTo(cur.objectId) }, "Walk there")) : "",
         h("h4", {}, "Your private clues"),
-        v.myClues.length
+        v.myClues.length + (v.notebook?.length ?? 0)
           ? h(
               "div",
               { class: "clue-list", testid: "clue-list" },
-              ...groupCluesByLock(v.myClues, run, cur).map((g) =>
+              ...groupCluesByLock([...v.myClues, ...(v.notebook ?? [])], run, cur).map((g) =>
                 h(
                   "section",
                   { class: `clue-group${g.current ? " now" : " old"}`, testid: "clue-group" },
@@ -1133,24 +1152,114 @@ export class App {
             h("div", {}, h("small", {}, "Hints"), h("b", {}, String(r.hintsUsed))),
           ),
           ...this.resultExtras(v),
+          this.quickRating(v),
           h("div", { class: "coins-earned", testid: "result-coins" }, `+${r.coins} coins (everyone)`),
           h("div", { class: "wallet", testid: "wallet-coins" }, `Wallet: 🪙 ${v.wallet?.coins ?? 0}`),
           h("div", { class: "row actions" }, bonusBtn, isHost ? h("button", { class: "btn big", testid: "next-room", onclick: () => this.send({ type: "next_room" }) }, "Next room →") : h("span", { class: "muted" }, "Waiting for the host to pick the next room…")),
         ),
         this.chatPanel,
+        h("p", { class: "creators small", testid: "creators-results" }, CREATORS, " · ", h("button", { class: "linkish", testid: "results-credits", onclick: () => this.openCredits() }, "Credits"), " · ", h("button", { class: "linkish", testid: "results-bug", onclick: () => this.openFeedback("bug") }, "Report a bug")),
       ),
     );
+  }
+
+  /* ---------------- feedback & credits ---------------- */
+  private feedbackContext(): { roomId?: string; levelId?: string; runSeedHash?: string } {
+    const v = this.view;
+    const roomId = v?.run?.roomId ?? v?.result?.roomId;
+    const runId = v?.run?.runId;
+    return { roomId, levelId: v?.run?.current?.id, runSeedHash: runId ? runSeedHash(runId) : undefined };
+  }
+
+  private async submitFeedback(kind: FeedbackKind, text: string, stars?: number, contact?: string): Promise<void> {
+    const ok = await sendFeedback({ kind, text, stars, contact, ...this.feedbackContext() });
+    this.toast(ok ? "Thank you! Your feedback reached the team. 💌" : "Thanks! We'll send it as soon as the server is reachable.", "good");
+  }
+
+  /** Results: one-tap 1–5 stars plus an optional note. */
+  private quickRating(v: ClientView): HTMLElement {
+    const key = `rated:${v.roomCode}:${v.roomsCompleted}`;
+    const box = h("div", { class: "rate", testid: "rate-box" });
+    if (sessionStorage.getItem(key)) {
+      box.append(h("span", { class: "muted small" }, "Thanks for rating this case!"));
+      return box;
+    }
+    let stars = 0;
+    const note = h("input", { class: "rate-note", testid: "rate-note", placeholder: "Anything to tell us? (optional)", maxlength: FEEDBACK_MAX, "aria-label": "Feedback note" });
+    note.addEventListener("keydown", (e) => e.stopPropagation());
+    const send = h("button", { class: "btn small", testid: "rate-send", disabled: true, onclick: () => {
+      sessionStorage.setItem(key, "1");
+      void this.submitFeedback("rating", (note as HTMLInputElement).value, stars);
+      box.replaceChildren(h("span", { class: "muted small" }, "Thanks for rating this case!"));
+    } }, "Send");
+    const starBtns = [1, 2, 3, 4, 5].map((n) =>
+      h("button", { class: "star", testid: `rate-${n}`, "aria-label": `${n} star${n > 1 ? "s" : ""}`, onclick: () => {
+        stars = n;
+        starBtns.forEach((b, i) => b.classList.toggle("on", i < n));
+        (send as HTMLButtonElement).disabled = false;
+      } }, "★"),
+    );
+    box.append(h("span", { class: "muted small" }, "How was this case?"), h("span", { class: "stars-pick", role: "group", "aria-label": "Rate this case" }, ...starBtns), note, send);
+    return box;
+  }
+
+  private openFeedback(kind: "idea" | "bug"): void {
+    this.closeModal();
+    let cur: FeedbackKind = kind;
+    const text = h("textarea", { class: "fb-text", testid: "feedback-text", maxlength: FEEDBACK_MAX, rows: 5, placeholder: "" }) as HTMLTextAreaElement;
+    const contact = h("input", { class: "fb-contact", testid: "feedback-contact", type: "email", placeholder: "Email, if you'd like a reply (optional)" }) as HTMLInputElement;
+    const count = h("small", { class: "muted" }, `0/${FEEDBACK_MAX}`);
+    for (const el of [text, contact]) el.addEventListener("keydown", (e) => e.stopPropagation());
+    text.addEventListener("input", () => (count.textContent = `${text.value.length}/${FEEDBACK_MAX}`));
+    const kinds = h("div", { class: "row", role: "group", "aria-label": "Feedback type" });
+    const setKind = (k: FeedbackKind) => {
+      cur = k;
+      text.placeholder = k === "bug" ? "What went wrong? What did you expect? (Room and device info is added for you.)" : "Ideas, wishes, things you loved…";
+      kinds.replaceChildren(...([["idea", "💡 Idea"], ["bug", "🐞 Bug"]] as const).map(([id, l]) => h("button", { class: `chip small${cur === id ? " sel" : ""}`, testid: `feedback-kind-${id}`, "aria-pressed": String(cur === id), onclick: () => setKind(id) }, l)));
+    };
+    setKind(kind);
+    const sendBtn = h("button", { class: "btn primary", testid: "feedback-send", onclick: () => {
+      if (!text.value.trim()) return this.toast("Write a few words first", "warn");
+      this.closeModal();
+      void this.submitFeedback(cur, text.value, undefined, contact.value);
+    } }, "Send");
+    const m = h("div", { class: "modal", testid: "feedback", role: "dialog", "aria-modal": "true", "aria-label": "Send feedback" },
+      h("div", { class: "modal-box settings-box" }, h("h3", {}, kind === "bug" ? "Report a bug" : "Send feedback"), kinds, text, count, contact, h("div", { class: "row" }, h("button", { class: "btn ghost", onclick: () => this.closeModal() }, "Cancel"), sendBtn)),
+    );
+    this.modal = m;
+    document.body.append(m);
+    text.focus();
+  }
+
+  private openCredits(): void {
+    this.closeModal();
+    const m = h(
+      "div",
+      { class: "modal", testid: "credits", role: "dialog", "aria-modal": "true", "aria-label": "Credits" },
+      h(
+        "div",
+        { class: "modal-box credits-box" },
+        h("div", { class: "eyebrow" }, "Mysteryscapes"),
+        h("h3", { class: "creators" }, CREATORS),
+        h("h4", {}, "Assets & licences"),
+        h("table", { class: "lic" }, ...licenseRows().map((r) => h("tr", {}, h("td", {}, r.name), h("td", {}, r.license)))),
+        h("details", {}, h("summary", {}, "Every model, texture and HDRI"), h("ul", { class: "asset-list" }, ...assetRows().map((t) => h("li", {}, t)))),
+        h("p", { class: "muted small" }, "All third-party 3D assets are CC0 / public domain. Thank you, Poly Haven and tevy.dev."),
+        h("button", { class: "btn primary", testid: "credits-close", onclick: () => this.closeModal() }, "Close"),
+      ),
+    );
+    this.modal = m;
+    document.body.append(m);
   }
 
   /** A7 epilogue, A8 awards (both optional server fields) and the A2 share card. */
   private resultExtras(v: ClientView): HTMLElement[] {
     const r = v.result! as ViewResultX;
-    const room = getRoom(r.roomId);
     const out: HTMLElement[] = [];
     if (r.epilogue?.length) out.push(h("div", { class: "epilogue", testid: "epilogue" }, h("div", { class: "eyebrow" }, "Case closed"), ...r.epilogue.map((line) => h("p", {}, line))));
     if (r.awards?.length)
-      out.push(h("div", { class: "awards", testid: "awards" }, ...r.awards.map((a) => h("span", { class: "chip award", testid: "award" }, h("b", {}, a.title ?? AWARD_NAMES[a.awardId] ?? a.awardId), ` ${this.name(a.playerId)}`))));
-    const text = shareText(r, room.name, v.players.filter((p) => !p.left).length, "https://mysteryscapes-3d.pages.dev");
+      out.push(h("div", { class: "awards", testid: "awards" }, ...r.awards.map((a) => h("span", { class: "chip award", testid: "award" }, h("b", {}, a.title ?? AWARD_NAMES[a.awardId] ?? a.awardId), ` ${this.name(a.playerId)}`, a.line ? h("small", {}, ` · ${a.line}`) : ""))));
+    const text = shareText(r, v.players.filter((p) => !p.left).length, "https://mysteryscapes-3d.pages.dev");
     out.push(
       h(
         "div",

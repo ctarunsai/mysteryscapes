@@ -4,7 +4,7 @@
  * result extras (A7 epilogue, A8 awards). Optional fields are read defensively so this works against
  * today's server and picks up the shared game-core additions when they land.
  */
-import type { PuzzlePublic, ViewClue, ViewResult, ViewRun } from "@mysteryscapes/game-core";
+import { formatShareText, type PuzzlePublic, type ViewClue, type ViewResult, type ViewRun } from "@mysteryscapes/game-core";
 
 export interface ClueGroup {
   puzzleId: string;
@@ -25,10 +25,12 @@ export function groupCluesByLock(clues: ViewClue[], run: Pick<ViewRun, "solved" 
   for (const [puzzleId, list] of by) {
     const solvedIdx = run.solved.indexOf(puzzleId);
     const current = puzzleId === cur?.id;
-    const title = current ? `Lock ${run.puzzleIndex + 1} · ${cur!.title} (now)` : solvedIdx >= 0 ? `Lock ${solvedIdx + 1} · opened ✔` : "Earlier notes";
+    const lbl = list[0].puzzleLabel;
+    const idx = list[0].puzzleIndex ?? solvedIdx;
+    const title = current ? `Lock ${run.puzzleIndex + 1} · ${cur!.title} (now)` : idx >= 0 ? `Lock ${idx + 1}${lbl ? ` · ${lbl}` : ""} · opened ✔` : "Earlier notes";
     groups.push({ puzzleId, title, current, clues: list });
   }
-  const rank = (g: ClueGroup) => (g.current ? 1e6 : run.solved.indexOf(g.puzzleId));
+  const rank = (g: ClueGroup) => (g.current ? 1e6 : (g.clues[0].puzzleIndex ?? run.solved.indexOf(g.puzzleId)));
   return groups.sort((a, b) => rank(b) - rank(a));
 }
 
@@ -40,9 +42,10 @@ export function lockoutSecondsFromError(message: string): number {
 
 export interface ResultExtras {
   epilogue?: string[];
-  awards?: { playerId: string; awardId: string; title?: string }[];
+  awards?: { playerId: string; awardId: string; title?: string; line?: string }[];
   puzzles?: { wrong: number; hinted: boolean }[];
   daily?: { key: string } | null;
+  players?: number;
 }
 
 export const AWARD_NAMES: Record<string, string> = {
@@ -54,19 +57,9 @@ export const AWARD_NAMES: Record<string, string> = {
   steady: "🧘 Steady Hands",
 };
 
-function fmt(sec: number): string {
-  const s = Math.max(0, Math.round(sec));
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-}
-
 /**
- * A2: spoiler-free share text (no answers, no culprit). Same format as the planned game-core
- * `formatShareText`; replace with the shared function once it exists.
+ * A2: spoiler-free share text (no answers, no culprit), via game-core's shared `formatShareText`.
  */
-export function shareText(r: ViewResult & ResultExtras, roomName: string, players: number, url: string): string {
-  const daily = r.daily?.key ? ` (Daily ${r.daily.key})` : "";
-  const stars = "⭐".repeat(r.stars) || "—";
-  const locks = r.puzzles?.length ? r.puzzles.map((p) => (p.wrong > 0 ? "🔴" : p.hinted ? "🟡" : "🔓")).join("") : "";
-  const tail = r.escaped ? "🚪" : "⌛";
-  return `Mysteryscapes: ${roomName}${daily} ${stars} ${fmt(r.elapsedSeconds)} | ${r.hintsUsed} hint${r.hintsUsed === 1 ? "" : "s"} | ${players} players\n🔍${locks}${tail} ${url}`;
+export function shareText(r: ViewResult & ResultExtras, players: number, url: string): string {
+  return formatShareText({ roomId: r.roomId, stars: r.stars, elapsedSeconds: r.elapsedSeconds, hintsUsed: r.hintsUsed, players: r.players ?? players, puzzles: r.puzzles, dailyKey: r.daily?.key, url });
 }

@@ -58,18 +58,14 @@ export function applyPrefsToDocument(p: Prefs): void {
 }
 
 /* ---------- A10: ad pacing guard ---------- */
-export interface AdStats {
-  roomsFinished: number;
-  lastInterstitialAt: number; // epoch ms, 0 = never
-}
+import { AD_RULES, canShowInterstitial, type AdStats } from "@mysteryscapes/game-core";
+export type { AdStats };
 const ADKEY = "mysteryscapes3d.adstats.v1";
-export const AD_MIN_ROOMS = 2; // no interstitial until the player has finished 2 rooms
-export const AD_MIN_GAP_MS = 5 * 60_000; // and at least 5 minutes between interstitials
+export const AD_MIN_ROOMS = AD_RULES.NO_INTERSTITIAL_FIRST_ROOMS;
+export const AD_MIN_GAP_MS = AD_RULES.MIN_INTERSTITIAL_GAP_MS;
 
-/** Pure gate: only between rooms (caller), never in the first two rooms, at most one per 5 minutes. */
-export function canShowInterstitial(stats: AdStats, now: number): boolean {
-  return stats.roomsFinished >= AD_MIN_ROOMS && now - stats.lastInterstitialAt >= AD_MIN_GAP_MS;
-}
+/** Pure gate (shared with the 2D client): only between rooms (caller), never in the first two rooms, ≥ 5 min apart. */
+export { canShowInterstitial };
 
 export function loadAdStats(): AdStats {
   try {

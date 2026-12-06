@@ -323,3 +323,22 @@ button:focus:not(:focus-visible) { outline: none; }
   .prompt3d.hidden { transform: translateY(8px); }
   .prompt3d kbd { font-size: 1.1rem; }
 }
+
+/* ---------- credits & feedback ---------- */
+.creators { font-family: var(--type); letter-spacing: 0.08em; color: var(--brass-hi); opacity: 0.85; text-align: center; margin: 0.4rem 0; }
+.menu-foot { margin: 1.4rem auto 0.6rem; display: grid; justify-items: center; gap: 0.3rem; }
+.menu-foot .creators { font-size: 0.95rem; }
+.foot-links { gap: 0.4rem; justify-content: center; }
+.creators.small { font-size: 0.82rem; }
+.linkish { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline dotted; cursor: pointer; font: inherit; }
+.credits-box { width: min(620px, 94vw); max-height: 86vh; overflow: auto; display: grid; gap: 0.5rem; }
+.credits-box h3.creators { font-size: 1.3rem; margin: 0.1rem 0 0.4rem; }
+table.lic { border-collapse: collapse; font-size: 0.85rem; width: 100%; }
+table.lic td { border-top: 1px solid rgba(201, 162, 90, 0.25); padding: 0.35rem 0.4rem; vertical-align: top; }
+table.lic td:last-child { color: var(--muted, #cbb89a); }
+.asset-list { font-size: 0.8rem; max-height: 30vh; overflow: auto; padding-left: 1.1rem; }
+.rate { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; justify-content: center; margin: 0.6rem 0; }
+.stars-pick .star { background: none; border: 0; font-size: 1.6rem; line-height: 1; color: rgba(255, 235, 200, 0.3); cursor: pointer; padding: 0 0.08rem; }
+.stars-pick .star.on, .stars-pick .star:hover { color: var(--brass-hi); }
+.rate-note { flex: 1 1 14rem; min-width: 10rem; }
+.fb-text, .fb-contact { width: 100%; box-sizing: border-box; font: inherit; }
