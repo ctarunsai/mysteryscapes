@@ -1,0 +1,29 @@
+name: CI
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w packages/game-core
+      - name: Typecheck
+        run: |
+          npx tsc --noEmit -p packages/game-core/tsconfig.json
+          npx tsc --noEmit -p packages/client/tsconfig.json
+          npx tsc --noEmit -p packages/server/tsconfig.json
+      - name: Unit tests (game-core)
+        run: npm test -w packages/game-core
+      - name: Integration tests (server)
+        run: npm test -w packages/server
+      - name: Build client
+        run: npm run build -w packages/client
