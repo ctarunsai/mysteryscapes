@@ -156,8 +156,11 @@ function scanFrames(p) {
     const strs = strings(m);
     for (const a of answers) {
       if (a.session !== p.session || f.t >= a.t) continue;
-      const hit = strs.some((s) => s === a.answer || (/[A-Za-z]/.test(a.answer) && a.answer.length >= 4 && s.toUpperCase().includes(a.answer.toUpperCase()) && !s.startsWith("pl_")));
-      if (hit) problems.push(`${p.name}: answer "${a.answer}" visible before it was submitted`);
+      // answers are upper-case words / digit strings / glyph strings / comma lists; match case-sensitively as a whole token
+      // (room objects such as the Lighthouse's "anchor" / "Old Anchor" share words with the cipher pool but are not answers)
+      const re = new RegExp(`(^|[^A-Za-z0-9])${a.answer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9])`);
+      const hit = strs.find((s) => s === a.answer || (a.answer.length >= 4 && re.test(s)));
+      if (hit) problems.push(`${p.name}: answer "${a.answer}" visible before it was submitted in "${hit.slice(0, 80)}"`);
     }
   }
   return problems;
