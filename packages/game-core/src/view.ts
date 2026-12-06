@@ -35,6 +35,8 @@ export function toClientView(s: RoomState, playerId: string, wallet: Wallet | nu
       left: p.left,
       isHost: p.id === s.hostId,
       pos: { ...p.pos },
+      pose: p.pose ? { ...p.pose } : null,
+      inspecting: p.inspecting ?? null,
     })),
     run:
       pr && s.phase === "playing"

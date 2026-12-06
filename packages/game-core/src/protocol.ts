@@ -1,4 +1,5 @@
 import type { Customization, Fact, PuzzlePublic, RoleId, RoomId, Vec2 } from "./types";
+import type { AnimState, Pose } from "./presence";
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_MESSAGE_BYTES = 4096;
@@ -16,6 +17,10 @@ export type ClientMessage =
   | { type: "select_room"; roomId: RoomChoice }
   | { type: "start" }
   | { type: "move"; x: number; y: number }
+  /** Free-roam avatar pose (3D / realistic 2D clients). Relayed to teammates, never triggers a full state broadcast. */
+  | { type: "pose"; x: number; z: number; ry: number; anim?: AnimState }
+  /** The player opened (objectId) or closed (null) a close-up. Teammates see THAT you inspect, never what you find. */
+  | { type: "set_inspecting"; objectId: string | null }
   | { type: "inspect"; objectId: string }
   | { type: "submit"; puzzleId: string; answer: string }
   | { type: "hint"; viaAd?: boolean; viaCoins?: boolean }
@@ -37,6 +42,10 @@ export interface ViewPlayer {
   left: boolean;
   isHost: boolean;
   pos: Vec2;
+  /** Last free-roam pose (optional: absent for classic clients / before the first pose). */
+  pose?: Pose | null;
+  /** Public id of the object this player is looking at in close-up, if any. */
+  inspecting?: string | null;
 }
 
 export interface ViewClue {
@@ -121,7 +130,9 @@ export type GameEvent =
   | { e: "escaped" }
   | { e: "info"; text: string }
   | { e: "purchase"; ok: boolean; itemId: string; error?: string }
-  | { e: "bonus"; coins: number };
+  | { e: "bonus"; coins: number }
+  | { e: "pose"; playerId: string; pose: Pose; t: number }
+  | { e: "inspecting"; playerId: string; objectId: string | null };
 
 /** Server -> client */
 export type ServerMessage =

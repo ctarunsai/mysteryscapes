@@ -2,6 +2,7 @@ import type { Customization, Fragment, GeneratedRun, RoleId, RoomId, Vec2 } from
 import { MAX_PLAYERS, MIN_PLAYERS } from "./types";
 import type { ChatEntry, ClientMessage, GameEvent, Phase, RoomChoice } from "./protocol";
 import type { RunRecord } from "./persistence";
+import { INSPECT_MIN_INTERVAL_MS, POSE_MIN_INTERVAL_MS, sanitizePose, type Pose } from "./presence";
 import { getRoom, ROOM_IDS, WORLD } from "./content/rooms";
 import { EMOTES, ROLES } from "./content/catalog";
 import { generateValidRun } from "./generator";
@@ -27,6 +28,11 @@ export interface PlayerState {
   chatTimes: number[];
   lastSubmitAt: number;
   lastPingAt: number;
+  /** Presence (optional so snapshots from older builds still restore). */
+  pose?: Pose | null;
+  inspecting?: string | null;
+  lastPoseAt?: number;
+  lastInspectAt?: number;
 }
 
 export interface RunProgress {
@@ -118,6 +124,12 @@ function spawnPos(index: number, roomId: RoomId = "study"): Vec2 {
   return { x: 380 + index * 70, y: Math.round((room.floor.top + room.floor.bottom) / 2) };
 }
 
+function resetPresence(p: PlayerState): void {
+  p.pose = null;
+  p.inspecting = null;
+  p.lastPoseAt = 0;
+}
+
 export function activePlayers(s: RoomState): PlayerState[] {
   return s.players.filter((p) => !p.left);
 }
@@ -159,6 +171,7 @@ export function setConnected(s: RoomState, playerId: string, connected: boolean,
   if (!p) return fail("Unknown player");
   p.connected = connected;
   p.disconnectedAt = connected ? null : now;
+  if (!connected) p.inspecting = null;
   const text = connected ? `${p.customization.name} is back` : `${p.customization.name} lost connection…`;
   return ok([{ to: "all", event: { e: "info", text } }]);
 }
@@ -183,6 +196,7 @@ export function removePlayer(s: RoomState, playerId: string): Reply {
   if (s.phase === "playing" && s.progress) {
     p.left = true;
     p.connected = false;
+    p.inspecting = null;
     // Hand this player's clues to remaining teammates so the run stays solvable.
     const remaining = activePlayers(s);
     if (remaining.length > 0) {
@@ -289,6 +303,26 @@ export function handleMessage(s: RoomState, playerId: string, msg: ClientMessage
       me.pos = { x: Math.round(Math.min(WORLD.width - 20, Math.max(20, x))), y: Math.round(Math.min(room.floor.bottom, Math.max(room.floor.top, y))) };
       return ok();
     }
+    case "pose": {
+      if (s.phase !== "playing" || !s.progress) return ok([], [], false); // stale packets after a phase change: drop quietly
+      if (ctx.now - (me.lastPoseAt ?? 0) < POSE_MIN_INTERVAL_MS) return ok([], [], false);
+      const pose = sanitizePose(msg);
+      if (!pose) return fail("Bad pose");
+      me.lastPoseAt = ctx.now;
+      me.pose = pose;
+      // Event only: no full state broadcast, no snapshot write.
+      return ok([{ to: "all", event: { e: "pose", playerId: me.id, pose, t: ctx.now } }], [], false);
+    }
+    case "set_inspecting": {
+      if (s.phase !== "playing" || !s.progress) return fail("Not playing");
+      const objectId = msg.objectId === null || msg.objectId === undefined ? null : String(msg.objectId);
+      if (objectId !== null && !getRoom(s.progress.run.roomId).objects.some((o) => o.id === objectId)) return fail("Unknown object");
+      if ((me.inspecting ?? null) === objectId) return ok([], [], false);
+      if (objectId !== null && ctx.now - (me.lastInspectAt ?? 0) < INSPECT_MIN_INTERVAL_MS) return fail("Slow down a little");
+      me.lastInspectAt = ctx.now;
+      me.inspecting = objectId;
+      return ok([{ to: "all", event: { e: "inspecting", playerId: me.id, objectId } }], [], false);
+    }
     case "inspect":
       return inspect(s, me, msg.objectId);
     case "submit":
@@ -338,6 +372,7 @@ export function handleMessage(s: RoomState, playerId: string, msg: ClientMessage
         p.slot = i;
         p.discovered = [];
         p.pos = spawnPos(i);
+        resetPresence(p);
       });
       return ok([{ to: "all", event: { e: "info", text: "Back in the lobby. Pick the next room!" } }]);
     }
@@ -351,6 +386,7 @@ export function handleMessage(s: RoomState, playerId: string, msg: ClientMessage
         p.ready = false;
         p.slot = i;
         p.discovered = [];
+        resetPresence(p);
       });
       return ok([{ to: "all", event: { e: "info", text: "The host ended the run." } }]);
     }
@@ -376,6 +412,7 @@ function startRun(s: RoomState, playerId: string, ctx: Ctx): Reply {
     p.slot = i;
     p.discovered = [];
     p.pos = spawnPos(i, roomId);
+    resetPresence(p);
   });
   s.phase = "playing";
   s.result = null;
