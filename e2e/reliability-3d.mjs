@@ -135,8 +135,8 @@ try {
   check(!!mig, "host migration: a disconnected host hands over to a connected teammate");
   // the new host can end the run; the waiting late joiner then joins automatically
   await guest.evaluate(() => window.__ms3d.abandon());
-  const lj = await until(fifth, (v) => v.phase === "lobby", "late joiner auto-joins the lobby", 40000).catch(() => null);
-  check(!!lj && lj.players.some((p) => p.customization.name === "Late"), "late joiner joined automatically once the room was back in its lobby");
+  const lj = await until(fifth, (v) => v.phase === "lobby" && v.players.some((p) => p.id === v.you), "late joiner auto-joins the lobby", 40000).catch(() => null);
+  check(!!lj, `late joiner joined automatically once the room was back in its lobby (${lj ? lj.players.map((p) => p.customization.name).join(", ") : "no lobby view"})`);
   await host.context().setOffline(false);
 } catch (e) {
   check(false, `aborted: ${e.message}`);
