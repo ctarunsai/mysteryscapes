@@ -1,7 +1,7 @@
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startServer } from "./server";
-import { JsonFileProfileStore } from "./file-store";
+import { JsonFileProfileStore, JsonlFeedbackStore } from "./file-store";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appRoot = resolve(here, "..", here.endsWith("dist") ? "" : "..");
@@ -12,6 +12,7 @@ const clientDist = process.env.CLIENT_DIST ?? resolve(appRoot, "..", "client", "
 const server = await startServer({
   port,
   store: new JsonFileProfileStore(dataDir),
+  feedbackStore: new JsonlFeedbackStore(dataDir),
   clientDist,
   log: (m, d) => console.log(new Date().toISOString(), m, d !== undefined ? JSON.stringify(d) : ""),
 });

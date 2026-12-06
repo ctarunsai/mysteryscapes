@@ -2,6 +2,7 @@ import type { ClientView, ViewClue, Wallet } from "./protocol";
 import type { RoomState } from "./room";
 import { getRoom } from "./content/rooms";
 import { MAX_AD_HINTS, WRONG_GUESS_PENALTY_SECONDS } from "./scoring";
+import { dailyKey, dailyRoomId } from "./daily";
 
 /**
  * The ONLY function that turns server state into something sent over the wire.
@@ -12,10 +13,19 @@ export function toClientView(s: RoomState, playerId: string, wallet: Wallet | nu
   const pr = s.progress;
   const current = pr ? pr.run.puzzles[pr.puzzleIndex] : null;
   const myClues: ViewClue[] = [];
+  const notebook: ViewClue[] = [];
   if (pr && me && current) {
-    for (const f of current.fragments) {
-      if (f.holder === me.slot && me.discovered.includes(f.id)) {
-        myClues.push({ id: f.id, puzzleId: f.puzzleId, objectId: f.objectId, text: f.text, fact: JSON.parse(JSON.stringify(f.fact)) });
+    // myClues = the current puzzle only (unchanged v1 meaning); notebook = the player's own clues from solved puzzles.
+    const room = getRoom(pr.run.roomId);
+    const order = [pr.puzzleIndex, ...pr.run.puzzles.map((_, i) => i).filter((i) => i < pr.puzzleIndex).reverse()];
+    for (const idx of order) {
+      const pz = pr.run.puzzles[idx];
+      const label = room.objects.find((o) => o.id === pz.pub.objectId)?.label ?? pz.pub.title;
+      for (const f of pz.fragments) {
+        if (f.holder === me.slot && me.discovered.includes(f.id)) {
+          const clue = { id: f.id, puzzleId: f.puzzleId, objectId: f.objectId, text: f.text, fact: JSON.parse(JSON.stringify(f.fact)), puzzleLabel: label, puzzleIndex: idx };
+          (idx === pr.puzzleIndex ? myClues : notebook).push(clue);
+        }
       }
     }
   }
@@ -35,6 +45,9 @@ export function toClientView(s: RoomState, playerId: string, wallet: Wallet | nu
       left: p.left,
       isHost: p.id === s.hostId,
       pos: { ...p.pos },
+      facing: p.facing ?? "S",
+      anim: p.anim ?? "idle",
+      inspecting: p.inspecting ?? null,
     })),
     run:
       pr && s.phase === "playing"
@@ -55,9 +68,13 @@ export function toClientView(s: RoomState, playerId: string, wallet: Wallet | nu
             adHintsLeft: MAX_AD_HINTS - pr.adHintsUsed,
             hints: current ? [...(pr.revealed[current.pub.id] ?? [])] : [],
             searched: Object.entries(pr.searched).map(([objectId, by]) => ({ objectId, by: [...by] })),
+            ...(current && (pr.lockUntil?.[current.pub.id] ?? 0) > now ? { lockedUntil: pr.lockUntil![current.pub.id] } : {}),
+            ...(current ? { strikes: pr.strikes?.[current.pub.id] ?? 0 } : {}),
+            ...(pr.dailyKey ? { daily: { key: pr.dailyKey } } : {}),
           }
         : null,
     myClues,
+    ...(notebook.length ? { notebook } : {}),
     result: s.result
       ? {
           escaped: s.result.escaped,
@@ -70,10 +87,17 @@ export function toClientView(s: RoomState, playerId: string, wallet: Wallet | nu
           bonusClaimed: s.result.bonusClaimedBy.includes(playerId),
           wrongGuesses: s.result.wrongGuesses,
           hintsUsed: s.result.hintsUsed,
+          ...(s.result.puzzles ? { puzzles: s.result.puzzles.map((p) => ({ ...p })) } : {}),
+          ...(s.result.awards ? { awards: s.result.awards.map((a) => ({ ...a })) } : {}),
+          // the story reveal is only ever sent on the results screen
+          ...(s.phase === "results" && s.result.epilogue ? { epilogue: [...s.result.epilogue] } : {}),
+          ...(s.result.dailyKey ? { daily: { key: s.result.dailyKey } } : {}),
+          ...(s.result.players ? { players: s.result.players } : {}),
         }
       : null,
     chat: s.chat.map((c) => ({ ...c })),
     wallet,
     serverNow: now,
+    daily: { key: dailyKey(now), roomId: dailyRoomId(dailyKey(now)) },
   };
 }

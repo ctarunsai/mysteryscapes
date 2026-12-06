@@ -1,0 +1,138 @@
+{
+ "detective": {
+  "frameWidth": 288,
+  "frameHeight": 393,
+  "originX": 0.5,
+  "originY": 0.9644,
+  "heightPx": 368,
+  "dirs": [
+   "S",
+   "SW",
+   "W",
+   "NW",
+   "N",
+   "NE",
+   "E",
+   "SE"
+  ],
+  "anims": {
+   "walk": {
+    "frames": 12,
+    "sheet": "detective_walk.webp",
+    "tint": "detective_walk_tint.webp"
+   },
+   "idle": {
+    "frames": 4,
+    "sheet": "detective_idle.webp",
+    "tint": "detective_idle_tint.webp"
+   },
+   "inspect": {
+    "frames": 5,
+    "sheet": "detective_inspect.webp",
+    "tint": "detective_inspect_tint.webp"
+   }
+  }
+ },
+ "engineer": {
+  "frameWidth": 288,
+  "frameHeight": 393,
+  "originX": 0.5,
+  "originY": 0.9593,
+  "heightPx": 365,
+  "dirs": [
+   "S",
+   "SW",
+   "W",
+   "NW",
+   "N",
+   "NE",
+   "E",
+   "SE"
+  ],
+  "anims": {
+   "walk": {
+    "frames": 12,
+    "sheet": "engineer_walk.webp",
+    "tint": "engineer_walk_tint.webp"
+   },
+   "idle": {
+    "frames": 4,
+    "sheet": "engineer_idle.webp",
+    "tint": "engineer_idle_tint.webp"
+   },
+   "inspect": {
+    "frames": 5,
+    "sheet": "engineer_inspect.webp",
+    "tint": "engineer_inspect_tint.webp"
+   }
+  }
+ },
+ "medium": {
+  "frameWidth": 288,
+  "frameHeight": 393,
+  "originX": 0.5,
+  "originY": 0.9593,
+  "heightPx": 364,
+  "dirs": [
+   "S",
+   "SW",
+   "W",
+   "NW",
+   "N",
+   "NE",
+   "E",
+   "SE"
+  ],
+  "anims": {
+   "walk": {
+    "frames": 12,
+    "sheet": "medium_walk.webp",
+    "tint": "medium_walk_tint.webp"
+   },
+   "idle": {
+    "frames": 4,
+    "sheet": "medium_idle.webp",
+    "tint": "medium_idle_tint.webp"
+   },
+   "inspect": {
+    "frames": 5,
+    "sheet": "medium_inspect.webp",
+    "tint": "medium_inspect_tint.webp"
+   }
+  }
+ },
+ "navigator": {
+  "frameWidth": 288,
+  "frameHeight": 395,
+  "originX": 0.5,
+  "originY": 0.9671,
+  "heightPx": 370,
+  "dirs": [
+   "S",
+   "SW",
+   "W",
+   "NW",
+   "N",
+   "NE",
+   "E",
+   "SE"
+  ],
+  "anims": {
+   "walk": {
+    "frames": 12,
+    "sheet": "navigator_walk.webp",
+    "tint": "navigator_walk_tint.webp"
+   },
+   "idle": {
+    "frames": 4,
+    "sheet": "navigator_idle.webp",
+    "tint": "navigator_idle_tint.webp"
+   },
+   "inspect": {
+    "frames": 5,
+    "sheet": "navigator_inspect.webp",
+    "tint": "navigator_inspect_tint.webp"
+   }
+  }
+ }
+}

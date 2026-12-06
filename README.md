@@ -1,5 +1,7 @@
 # Mysteryscapes
 
+*Created by Shivani, Karteek & Tarun.*
+
 > Four friends, one locked room. Everyone sees a different piece of the mystery, so nobody escapes alone, and the room is never the same twice.
 
 Mysteryscapes is a **co-op online escape-room game for 2–4 players** that runs in the browser. You don't download anything. One player creates a room and shares the 5-character room code, and friends anywhere in the world join it. Everyone sees the **same synced room**, and each player also gets **private clues** that only they can read. The team has to talk, combine clues, and crack the locks to get out.
@@ -7,6 +9,15 @@ Mysteryscapes is a **co-op online escape-room game for 2–4 players** that runs
 Every run is **generated from a server-side seed**: a different story, puzzles, codes, clue wording, hiding spots, and split of clues between players. Before play starts, a built-in solver checks that the team can solve the run and that no single player can solve a puzzle alone.
 
 > **Status: work in progress (MVP).** The game rules package (`packages/game-core`) has been rewritten and has unit tests: generator, solver, room state machine, and the leak check. The server hosts (`apps/server`: Node and Cloudflare) and the client (`apps/client`) are being rebuilt on top of it right now, so some features below are still landing. [`PROGRESS.md`](PROGRESS.md) has the live checklist. In this README and in `docs/`, anything marked **(planned)** doesn't exist in the code yet.
+
+## The realistic 2D version
+
+The client shows each room as a photographic scene. Your character walks around in it, and so do your teammates' characters, live:
+
+- **Move** with WASD or the arrow keys, or click/tap the floor. A* pathfinding keeps you inside the floor plan and routes you around furniture. Characters get smaller as they walk deeper into the room, and they pass behind or in front of desks, chairs and chests.
+- **Inspect**: walk up to anything and press **E** (or tap the prompt). A close-up opens with real, readable writing that the game renders: handwriting, typewriter, or print. Locks are worked right on the device: turn the safe dial, roll the padlock wheels, type on the typewriter, set the clock, place the artefacts. **Esc** goes back. Teammates see a 🔍 on your name tag while you look, but never what you found.
+- **Atmosphere**: each run picks a lighting mood (late evening, midnight, storm, sea fog, gale, moonlight) with flickering firelight, dust motes, rain, mist and lightning. The ambient sound is generated in the browser and has a mute toggle.
+- **Characters**: four role characters (Detective, Engineer, Navigator, Medium), built from CC0 MakeHuman models with CMU motion capture and rendered as 8-direction sprites. Your coat colour dyes your outfit. See [ASSETS.md](ASSETS.md).
 
 ## Features
 
@@ -111,7 +122,8 @@ npm test                   # vitest in every workspace that has tests
 npm run test:unit          # game-core: generator, solver, many-seeds, room, leak
 SEEDS=10000 npm run test:unit   # stress the generator with more seeds (default 1000)
 npm run test:integration   # server: real WebSocket clients against the Node host
-npm run test:e2e           # Playwright multi-player play-through (node e2e/play-through.mjs)
+npm run test:e2e           # Playwright 3-player realistic-2D play-through, both rooms (e2e/play-2d.mjs; E2E_RES=2 for full-res screenshots)
+npm run test:e2e:classic   # the older full-feature play-through (4 players, hints, ads, reconnect, shop)
 ```
 
 GitHub Actions runs these on every push and pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Pushes to `main` deploy to Cloudflare when the deploy secrets are set ([docs/DEPLOY.md](docs/DEPLOY.md)).
@@ -122,4 +134,17 @@ GitHub Actions runs these on every push and pull request ([`.github/workflows/ci
 - [docs/DEPLOY.md](docs/DEPLOY.md): free deployment on Cloudflare (Workers + Durable Objects + Pages), free-tier limits, and moving to AWS later.
 - [docs/ADDING_CONTENT.md](docs/ADDING_CONTENT.md): how to add puzzle types, puzzle content, rooms, story variants, and modifiers.
 - [docs/ADS.md](docs/ADS.md): the ad provider interface, placement rules, and how to set up CrazyGames, Poki, and AdSense H5.
+- [ASSETS.md](ASSETS.md): where every image, model, motion clip, font and sound comes from, and its licence.
+- [tools/characters/README.md](tools/characters/README.md): the character sprite pipeline.
 - [PROGRESS.md](PROGRESS.md): build log and status.
+
+
+## Credits
+
+**Created by Shivani, Karteek & Tarun.**
+
+Asset sources and licences are in [ASSETS.md](ASSETS.md) (MakeHuman/MPFB CC0 characters, CMU motion capture, SIL OFL fonts, project-made room art and synthesised audio); the in-game Credits panel shows the same list.
+
+## Player feedback
+
+Players can rate the game, report bugs and share ideas from the menu and the results screen. The API, storage and how to read feedback with an `ADMIN_TOKEN` are in [docs/FEEDBACK.md](docs/FEEDBACK.md).

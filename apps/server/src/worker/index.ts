@@ -3,14 +3,53 @@
  * one ProfileDO per player profile for coins/cosmetics. Both are SQLite-backed (required on the free plan).
  */
 import { DurableObject } from "cloudflare:workers";
-import { applyPurchase, type Profile, type ProfileStore, type PurchaseResult, type RoomState, type RunRecord } from "@mysteryscapes/game-core";
+import { applyPurchase, type FeedbackEntry, type Profile, type ProfileStore, type PurchaseResult, type RoomState, type RunRecord } from "@mysteryscapes/game-core";
 import { RoomSession, isRoomCode, makeRoomCode, type Conn } from "../session";
 import { corsHeaders, isOriginAllowed, parseAllowList } from "../origin";
+import { roomCreationLimiters, takeAll } from "../security";
+import { FEEDBACK_MAX_BODY, acceptFeedback, adminAuthorized, feedbackLimiters, type FeedbackStore } from "../feedback";
 
 export interface Env {
   ROOMS: DurableObjectNamespace<RoomDO>;
   PROFILES: DurableObjectNamespace<ProfileDO>;
+  /** One SQLite-backed Durable Object ("global") holding player feedback. */
+  FEEDBACK: DurableObjectNamespace<FeedbackDO>;
+  /** Secret for GET /api/feedback: `npx wrangler secret put ADMIN_TOKEN`. Unset = admin endpoint disabled. */
+  ADMIN_TOKEN?: string;
   ALLOWED_ORIGIN?: string; // comma-separated, e.g. "https://mysteryscapes.pages.dev,https://*.mysteryscapes.pages.dev"; "*" if unset
+  /** Optional Cloudflare Rate Limiting binding ([[ratelimits]] in wrangler.toml). Falls back to in-memory limits. */
+  ROOM_CREATE_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };
+}
+
+// Per-isolate fallback limiter (best effort; the RL binding is global).
+const createLimit = roomCreationLimiters();
+const fbLimits = feedbackLimiters();
+
+/** Feedback storage: a single SQLite Durable Object (free plan), keeping the newest 20k entries. */
+export class FeedbackDO extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL)");
+    ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS feedback_at ON feedback(at)");
+  }
+  async add(e: FeedbackEntry): Promise<void> {
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO feedback (id, at, kind, body) VALUES (?, ?, ?, ?)", e.id, e.at, e.kind, JSON.stringify(e));
+    this.ctx.storage.sql.exec("DELETE FROM feedback WHERE id IN (SELECT id FROM feedback ORDER BY at DESC LIMIT -1 OFFSET 20000)");
+  }
+  async list(limit: number, since: number, kind: string | null): Promise<FeedbackEntry[]> {
+    const rows = kind
+      ? this.ctx.storage.sql.exec("SELECT body FROM feedback WHERE at > ? AND kind = ? ORDER BY at DESC LIMIT ?", since, kind, limit)
+      : this.ctx.storage.sql.exec("SELECT body FROM feedback WHERE at > ? ORDER BY at DESC LIMIT ?", since, limit);
+    return [...rows].map((r) => JSON.parse(String(r.body)) as FeedbackEntry);
+  }
+}
+
+function feedbackStore(env: Env): FeedbackStore {
+  const stub = env.FEEDBACK.get(env.FEEDBACK.idFromName("global"));
+  return {
+    add: (e) => stub.add(e),
+    list: (o) => stub.list(o.limit, o.since ?? 0, o.kind ?? null) as Promise<FeedbackEntry[]>,
+  };
 }
 
 const randomHex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -212,6 +251,11 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (url.pathname === "/api/health") return Response.json({ ok: true }, { headers: cors });
     if (url.pathname === "/api/rooms" && req.method === "POST") {
+      const ip = req.headers.get("CF-Connecting-IP") ?? "unknown";
+      const local = takeAll(createLimit, ip, Date.now());
+      const global = env.ROOM_CREATE_LIMITER ? await env.ROOM_CREATE_LIMITER.limit({ key: ip }) : { success: true };
+      if (!local.ok || !global.success)
+        return Response.json({ error: "Too many rooms created. Please wait a moment." }, { status: 429, headers: { ...cors, "Retry-After": String(local.retryAfter || 60) } });
       for (let i = 0; i < 5; i++) {
         const code = makeRoomCode(() => crypto.getRandomValues(new Uint8Array(1))[0]);
         const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
@@ -219,6 +263,26 @@ export default {
         if (r.ok) return Response.json({ roomCode: code }, { status: 201, headers: cors });
       }
       return Response.json({ error: "try again" }, { status: 503, headers: cors });
+    }
+    if (url.pathname === "/api/feedback" && req.method === "POST") {
+      const raw = await req.text();
+      if (raw.length > FEEDBACK_MAX_BODY) return Response.json({ error: "too large" }, { status: 413, headers: cors });
+      let body: unknown;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        return Response.json({ error: "invalid JSON" }, { status: 400, headers: cors });
+      }
+      const ip = req.headers.get("CF-Connecting-IP") ?? "unknown";
+      const r = await acceptFeedback(body, { ip, now: Date.now(), store: feedbackStore(env), limiters: fbLimits, id: randomHex(8) });
+      return Response.json(r.body, { status: r.status, headers: { ...cors, ...(r.retryAfter ? { "Retry-After": String(r.retryAfter) } : {}) } });
+    }
+    if (url.pathname === "/api/feedback" && req.method === "GET") {
+      if (!adminAuthorized(req.headers.get("Authorization"), env.ADMIN_TOKEN)) return Response.json({ error: "unauthorized" }, { status: 401, headers: cors });
+      const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 100) || 100));
+      const since = Number(url.searchParams.get("since") ?? 0) || 0;
+      const items = await feedbackStore(env).list({ limit, since, kind: url.searchParams.get("kind") ?? undefined });
+      return Response.json({ items }, { headers: { ...cors, "Cache-Control": "no-store" } });
     }
     const info = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{5})$/);
     if (info && isRoomCode(info[1])) {

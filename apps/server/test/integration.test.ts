@@ -254,6 +254,37 @@ describe("realtime extras", () => {
     fifth.close();
   });
 
+  it("walking: pose streams are relayed to teammates as events (no full state), inspecting is shared", async () => {
+    const code = await createRoom();
+    const a = new Bot("Walker");
+    const b = new Bot("Watcher");
+    await a.join(code);
+    await b.join(code);
+    a.send({ type: "set_ready", ready: true });
+    b.send({ type: "set_ready", ready: true });
+    await a.waitView((v) => v.players.length === 2 && v.players.every((p) => p.ready));
+    a.send({ type: "start" });
+    await Promise.all([a, b].map((x) => x.waitView((v) => v.phase === "playing")));
+    const me = a.view!.players.find((p) => p.id === a.playerId)!;
+    const statesBefore = b.msgs.filter((m) => m.type === "state").length;
+    await new Promise((r) => setTimeout(r, 120));
+    a.send({ type: "pose", x: me.pos.x + 12, y: me.pos.y - 6, facing: "NE", anim: "walk" });
+    const ev = await b.wait((m) => m.type === "event" && m.event.e === "pose" && m.event.playerId === a.playerId);
+    if (ev.type === "event" && ev.event.e === "pose") {
+      expect(ev.event.facing).toBe("NE");
+      expect(ev.event.anim).toBe("walk");
+      expect(Math.abs(ev.event.x - (me.pos.x + 12))).toBeLessThan(1);
+    }
+    await new Promise((r) => setTimeout(r, 80));
+    expect(b.msgs.filter((m) => m.type === "state").length).toBe(statesBefore);
+    a.send({ type: "inspecting", objectId: "desk" });
+    const ins = await b.wait((m) => m.type === "event" && m.event.e === "inspecting");
+    expect(ins.type === "event" && ins.event.e === "inspecting" && ins.event.objectId).toBe("desk");
+    await b.waitView((v) => v.players.find((p) => p.id === a.playerId)?.inspecting === "desk");
+    a.close();
+    b.close();
+  });
+
   it("malformed and oversized frames are rejected without crashing the room", async () => {
     const code = await createRoom();
     const a = new Bot("A");

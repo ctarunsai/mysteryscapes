@@ -3,9 +3,13 @@ import { MAX_PLAYERS, MIN_PLAYERS } from "./types";
 import type { ChatEntry, ClientMessage, GameEvent, Phase, RoomChoice } from "./protocol";
 import type { RunRecord } from "./persistence";
 import { getRoom, ROOM_IDS, WORLD } from "./content/rooms";
+import { getFloorPlan } from "./content/floorplans";
+import { MOVE_LIMITS, constrainStep, isAnim, isFacing, nearestWalkable, type Anim, type Facing } from "./movement";
 import { EMOTES, ROLES } from "./content/catalog";
 import { generateValidRun } from "./generator";
-import { HINT_COIN_COST, MAX_AD_HINTS, START_HINT_TOKENS, WRONG_GUESS_PENALTY_SECONDS, bonusCoins, scoreRun } from "./scoring";
+import { HINT_COIN_COST, MAX_AD_HINTS, START_HINT_TOKENS, WRONG_GUESS_PENALTY_SECONDS, bonusCoins, lockoutMs, scoreRun } from "./scoring";
+import { dailyKey, dailyRoomId, dailySeed } from "./daily";
+import { computeAwards, type Award } from "./awards";
 
 export const RECONNECT_GRACE_MS = { lobby: 20_000, playing: 90_000, results: 60_000 } as const;
 const CHAT_LIMIT = { count: 6, windowMs: 5_000 };
@@ -23,10 +27,17 @@ export interface PlayerState {
   disconnectedAt: number | null;
   left: boolean; // gone for good mid-run (kept for history)
   pos: Vec2;
+  /** Walking-character presentation state (optional so snapshots from older versions still load). */
+  facing?: Facing;
+  anim?: Anim;
+  inspecting?: string | null;
+  lastPoseAt?: number;
   discovered: string[]; // fragment ids this player has found
   chatTimes: number[];
   lastSubmitAt: number;
   lastPingAt: number;
+  /** v2: counters for team awards (optional so older snapshots still load). */
+  stats?: { searches: number; clues: number; correctGuesses: number; messages: number; pings: number; emotes: number };
 }
 
 export interface RunProgress {
@@ -42,6 +53,10 @@ export interface RunProgress {
   adHintsUsed: number;
   revealed: Record<string, string[]>; // puzzleId -> hint texts
   searched: Record<string, string[]>; // objectId -> player ids (current puzzle)
+  /** v2 (optional for old snapshots): wrong codes per puzzle, lockout end per puzzle, Daily Case key. */
+  strikes?: Record<string, number>;
+  lockUntil?: Record<string, number>;
+  dailyKey?: string;
 }
 
 export interface RunResult {
@@ -55,6 +70,11 @@ export interface RunResult {
   wrongGuesses: number;
   hintsUsed: number;
   bonusClaimedBy: string[];
+  puzzles?: { wrong: number; hinted: boolean }[];
+  awards?: Award[];
+  epilogue?: string[];
+  dailyKey?: string;
+  players?: number;
 }
 
 export interface RoomState {
@@ -115,6 +135,11 @@ export function createRoom(code: string, now: number): RoomState {
 
 function spawnPos(index: number, roomId: RoomId = "study"): Vec2 {
   const room = getRoom(roomId);
+  const plan = getFloorPlan(roomId);
+  if (plan) {
+    const s = plan.spawn[index % plan.spawn.length];
+    return { x: s.x + Math.floor(index / plan.spawn.length) * 24, y: s.y };
+  }
   return { x: 380 + index * 70, y: Math.round((room.floor.top + room.floor.bottom) / 2) };
 }
 
@@ -236,9 +261,9 @@ export function normalizeAnswer(kind: string, raw: string): string {
 function renderHint(s: RoomState, puzzleFragments: Fragment[], spec: GeneratedRun["puzzles"][number]["hints"][number]): string {
   const room = getRoom(s.progress!.run.roomId);
   if (spec.t === "holders") {
-    const names = [...new Set(puzzleFragments.map((f) => f.holder))]
-      .map((slot) => s.players.find((p) => p.slot === slot)?.customization.name ?? "someone")
-      .join(" and ");
+    const list = [...new Set(puzzleFragments.map((f) => f.holder))]
+      .map((slot) => s.players.find((p) => p.slot === slot)?.customization.name ?? "someone");
+    const names = list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list.join("");
     return `Clues for this puzzle are held by ${names}. Ask them what they found.`;
   }
   if (spec.t === "places") {
@@ -275,7 +300,7 @@ export function handleMessage(s: RoomState, playerId: string, msg: ClientMessage
     case "select_room": {
       if (s.phase !== "lobby") return fail("Not in lobby");
       if (!isHost) return fail("Only the host picks the room");
-      if (msg.roomId !== "random" && !ROOM_IDS.includes(msg.roomId)) return fail("Unknown room");
+      if (msg.roomId !== "random" && msg.roomId !== "daily" && !ROOM_IDS.includes(msg.roomId)) return fail("Unknown room");
       s.selectedRoom = msg.roomId;
       return ok();
     }
@@ -286,8 +311,23 @@ export function handleMessage(s: RoomState, playerId: string, msg: ClientMessage
       const room = getRoom(s.progress.run.roomId);
       const x = Number(msg.x), y = Number(msg.y);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return fail("Bad position");
-      me.pos = { x: Math.round(Math.min(WORLD.width - 20, Math.max(20, x))), y: Math.round(Math.min(room.floor.bottom, Math.max(room.floor.top, y))) };
+      const plan = getFloorPlan(room.id);
+      me.pos = plan
+        ? roundPos(nearestWalkable(plan, { x, y }))
+        : { x: Math.round(Math.min(WORLD.width - 20, Math.max(20, x))), y: Math.round(Math.min(room.floor.bottom, Math.max(room.floor.top, y))) };
+      me.anim = "idle";
       return ok();
+    }
+    case "pose":
+      return pose(s, me, msg, ctx);
+    case "inspecting": {
+      if (s.phase !== "playing" || !s.progress) return fail("Not playing");
+      const id = msg.objectId === null ? null : String(msg.objectId);
+      if (id !== null && !getRoom(s.progress.run.roomId).objects.some((o) => o.id === id)) return fail("Unknown object");
+      if ((me.inspecting ?? null) === id) return ok([], [], false);
+      me.inspecting = id;
+      me.anim = id ? "inspect" : "idle";
+      return ok([{ to: "all", event: { e: "inspecting", playerId: me.id, objectId: id } }]);
     }
     case "inspect":
       return inspect(s, me, msg.objectId);
@@ -301,12 +341,14 @@ export function handleMessage(s: RoomState, playerId: string, msg: ClientMessage
       me.chatTimes = me.chatTimes.filter((t) => ctx.now - t < CHAT_LIMIT.windowMs);
       if (me.chatTimes.length >= CHAT_LIMIT.count) return fail("Slow down a little");
       me.chatTimes.push(ctx.now);
+      if (s.phase === "playing") bump(me, "messages");
       const entry: ChatEntry = { id: ++s.chatSeq, playerId, name: me.customization.name, text, quick: !!msg.quick, at: ctx.now };
       s.chat = [...s.chat.slice(-49), entry];
       return ok([{ to: "all", event: { e: "chat", entry } }], [], false);
     }
     case "emote": {
       if (!(EMOTES as readonly string[]).includes(msg.emote)) return fail("Unknown emote");
+      if (s.phase === "playing") bump(me, "emotes");
       return ok([{ to: "all", event: { e: "emote", playerId, emote: msg.emote } }], [], false);
     }
     case "ping": {
@@ -315,6 +357,7 @@ export function handleMessage(s: RoomState, playerId: string, msg: ClientMessage
       if (!room.objects.some((o) => o.id === msg.objectId)) return fail("Unknown object");
       if (ctx.now - me.lastPingAt < 500) return fail("Slow down a little");
       me.lastPingAt = ctx.now;
+      bump(me, "pings");
       return ok([{ to: "all", event: { e: "ping", playerId, objectId: msg.objectId } }], [], false);
     }
     case "claim_bonus": {
@@ -367,8 +410,14 @@ function startRun(s: RoomState, playerId: string, ctx: Ctx): Reply {
   if (team.some((p) => !p.connected)) return fail("Wait for everyone to reconnect");
   if (!team.every((p) => p.ready)) return fail("Everyone must be ready");
 
-  const roomId: RoomId = s.selectedRoom === "random" ? ROOM_IDS[Math.floor(ctx.random() * ROOM_IDS.length)] : s.selectedRoom;
-  const seed = Math.floor(ctx.random() * 2 ** 32) >>> 0;
+  // Daily Case: room + seed come from the server's UTC date and the team size, never from the client.
+  const day = s.selectedRoom === "daily" ? dailyKey(ctx.now) : undefined;
+  const roomId: RoomId = day
+    ? dailyRoomId(day)
+    : s.selectedRoom === "random" || s.selectedRoom === "daily"
+      ? ROOM_IDS[Math.floor(ctx.random() * ROOM_IDS.length)]
+      : s.selectedRoom;
+  const seed = day ? dailySeed(day, team.length) : Math.floor(ctx.random() * 2 ** 32) >>> 0;
   const { run, attempts } = generateValidRun(seed, team.length, roomId);
   const runId = Array.from({ length: 12 }, () => Math.floor(ctx.random() * 16).toString(16)).join("");
   s.players = team;
@@ -376,6 +425,11 @@ function startRun(s: RoomState, playerId: string, ctx: Ctx): Reply {
     p.slot = i;
     p.discovered = [];
     p.pos = spawnPos(i, roomId);
+    p.facing = "N";
+    p.anim = "idle";
+    p.inspecting = null;
+    p.lastPoseAt = ctx.now; // first pose is speed-checked from the spawn point
+    p.stats = { searches: 0, clues: 0, correctGuesses: 0, messages: 0, pings: 0, emotes: 0 };
   });
   s.phase = "playing";
   s.result = null;
@@ -392,6 +446,9 @@ function startRun(s: RoomState, playerId: string, ctx: Ctx): Reply {
     adHintsUsed: 0,
     revealed: {},
     searched: {},
+    strikes: {},
+    lockUntil: {},
+    ...(day ? { dailyKey: day } : {}),
   };
   return ok([{ to: "all", event: { e: "info", text: `${getRoom(roomId).name}: the door locks behind you…` } }]);
 }
@@ -403,15 +460,24 @@ function inspect(s: RoomState, me: PlayerState, objectId: string): Reply {
   if (!obj) return fail("Unknown object");
   const puzzle = currentPuzzle(s);
   // Walk to the object (shared state: everyone sees you go there).
-  me.pos = { x: Math.round(Math.min(WORLD.width - 20, Math.max(20, obj.x))), y: Math.round(Math.min(room.floor.bottom, Math.max(room.floor.top, obj.y + obj.h / 2 + 10))) };
+  const plan = getFloorPlan(room.id);
+  const spot = plan?.approach[objectId];
+  if (spot) {
+    me.pos = { x: spot.x, y: spot.y };
+    me.facing = spot.facing;
+  } else me.pos = { x: Math.round(Math.min(WORLD.width - 20, Math.max(20, obj.x))), y: Math.round(Math.min(room.floor.bottom, Math.max(room.floor.top, obj.y + obj.h / 2 + 10))) };
   const found: string[] = [];
   if (puzzle && obj.kind === "hiding") {
     for (const f of puzzle.fragments) {
       if (f.objectId === objectId && f.holder === me.slot) {
-        if (!me.discovered.includes(f.id)) me.discovered.push(f.id);
+        if (!me.discovered.includes(f.id)) {
+          me.discovered.push(f.id);
+          bump(me, "clues");
+        }
         found.push(f.text);
       }
     }
+    bump(me, "searches");
     const by = s.progress.searched[objectId] ?? [];
     if (!by.includes(me.id)) s.progress.searched[objectId] = [...by, me.id];
   }
@@ -427,15 +493,29 @@ function submit(s: RoomState, me: PlayerState, puzzleId: string, answer: string,
   if (s.phase !== "playing" || !pr || !puzzle) return fail("Not playing");
   if (puzzle.pub.id !== puzzleId) return fail("That puzzle is not active");
   if (ctx.now - me.lastSubmitAt < SUBMIT_COOLDOWN_MS) return fail("Too fast, take a breath");
+  pr.strikes ??= {};
+  pr.lockUntil ??= {};
+  const lockedFor = (pr.lockUntil[puzzleId] ?? 0) - ctx.now;
+  if (lockedFor > 0) return fail(`Locked for ${Math.ceil(lockedFor / 1000)} s`);
   const guess = normalizeAnswer(puzzle.pub.kind, answer);
   if (guess !== puzzle.answer) {
     me.lastSubmitAt = ctx.now; // brief cooldown after a wrong guess (anti brute-force)
     pr.wrongGuesses++;
-    return ok([
+    const strikes = (pr.strikes[puzzleId] ?? 0) + 1;
+    pr.strikes[puzzleId] = strikes;
+    const events: Outgoing[] = [
       { to: "all", event: { e: "guess", playerId: me.id, puzzleId, correct: false } },
-      { to: "all", event: { e: "info", text: `Wrong answer: -${WRONG_GUESS_PENALTY_SECONDS}s for the team` } },
-    ]);
+      { to: "all", event: { e: "info", text: `Not quite. That code was wrong: +${WRONG_GUESS_PENALTY_SECONDS} s penalty on the team clock.` } },
+    ];
+    const lock = lockoutMs(strikes);
+    if (lock > 0) {
+      pr.lockUntil[puzzleId] = ctx.now + lock;
+      events.push({ to: "all", event: { e: "lockout", puzzleId, until: ctx.now + lock, seconds: lock / 1000 } });
+      events.push({ to: "all", event: { e: "info", text: `Too many wrong codes: the lock jams for ${lock / 1000} s. Compare clues first!` } });
+    }
+    return ok(events);
   }
+  bump(me, "correctGuesses");
   pr.solved.push(puzzleId);
   const events: Outgoing[] = [{ to: "all", event: { e: "guess", playerId: me.id, puzzleId, correct: true } }];
   if (pr.puzzleIndex + 1 < pr.run.puzzles.length) {
@@ -462,6 +542,11 @@ function submit(s: RoomState, me: PlayerState, puzzleId: string, answer: string,
     wrongGuesses: pr.wrongGuesses,
     hintsUsed: pr.hintsUsed,
     bonusClaimedBy: [],
+    puzzles: pr.run.puzzles.map((p) => ({ wrong: pr.strikes?.[p.pub.id] ?? 0, hinted: (pr.revealed[p.pub.id]?.length ?? 0) > 0 })),
+    awards: computeAwards(activePlayers(s).map((p) => ({ playerId: p.id, slot: p.slot, ...(p.stats ?? { searches: 0, clues: 0, correctGuesses: 0, messages: 0, pings: 0, emotes: 0 }) }))),
+    epilogue: [...(room.stories.find((st) => st.id === pr.run.storyId)?.epilogue ?? [])],
+    players: activePlayers(s).length,
+    ...(pr.dailyKey ? { dailyKey: pr.dailyKey } : {}),
   };
   const effects: Effect[] = activePlayers(s).map((p) => ({ fx: "award" as const, profileId: p.profileId, amount: sc.coins, reason: "escape" }));
   effects.push({
@@ -511,4 +596,41 @@ function hint(s: RoomState, me: PlayerState, via: "token" | "ad" | "coins"): Rep
   const text = renderHint(s, puzzle.fragments, puzzle.hints[revealed.length]);
   pr.revealed[puzzle.pub.id] = [...revealed, text];
   return ok([{ to: "all", event: { e: "hint", text } }], effects);
+}
+
+function roundPos(p: Vec2): Vec2 {
+  return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 };
+}
+
+/**
+ * Walking characters: accept a throttled pose stream, validate it against the room's floor plan and a speed cap,
+ * then relay it to everyone as a lightweight event (no full-state broadcast, no snapshot churn).
+ */
+function pose(s: RoomState, me: PlayerState, msg: Extract<ClientMessage, { type: "pose" }>, ctx: Ctx): Reply {
+  if (s.phase !== "playing" || !s.progress) return fail("Not playing");
+  const x = Number(msg.x), y = Number(msg.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return fail("Bad position");
+  const last = me.lastPoseAt ?? 0;
+  const dt = ctx.now - last;
+  if (last && dt < MOVE_LIMITS.minPoseIntervalMs) return ok([], [], false); // silently drop floods
+  const room = getRoom(s.progress.run.roomId);
+  const plan = getFloorPlan(room.id);
+  const next = plan
+    ? constrainStep(plan, me.pos, { x, y }, last ? dt : 1000)
+    : { x: Math.round(Math.min(WORLD.width - 20, Math.max(20, x))), y: Math.round(Math.min(room.floor.bottom, Math.max(room.floor.top, y))) };
+  me.pos = next;
+  me.lastPoseAt = ctx.now;
+  if (isFacing(msg.facing)) me.facing = msg.facing;
+  me.anim = isAnim(msg.anim) ? msg.anim : "idle";
+  if (me.anim === "walk" && me.inspecting) me.inspecting = null; // walking away closes the close-up for others
+  return ok(
+    [{ to: "all", event: { e: "pose", playerId: me.id, x: next.x, y: next.y, facing: me.facing ?? "S", anim: me.anim, at: ctx.now } }],
+    [],
+    false,
+  );
+}
+
+function bump(p: PlayerState, key: keyof NonNullable<PlayerState["stats"]>, n = 1): void {
+  p.stats ??= { searches: 0, clues: 0, correctGuesses: 0, messages: 0, pings: 0, emotes: 0 };
+  p.stats[key] += n;
 }

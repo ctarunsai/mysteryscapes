@@ -89,6 +89,13 @@ jobs:
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "Worker URL: $URL"
 
+      - name: Set admin token for feedback (optional)
+        working-directory: apps/server
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          if [ -n "$ADMIN_TOKEN" ]; then printf '%s' "$ADMIN_TOKEN" | npx wrangler secret put ADMIN_TOKEN; else echo "::notice::ADMIN_TOKEN repo secret not set; GET /api/feedback stays disabled."; fi
+
       - name: Smoke test Worker
         run: |
           # a freshly registered workers.dev subdomain can take a few minutes to resolve
