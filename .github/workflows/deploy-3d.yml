@@ -2,7 +2,7 @@ name: Deploy 3D client
 
 # Manual only (Actions -> "Deploy 3D client" -> Run workflow). Does not touch deploy.yml or the classic Pages project.
 # Builds apps/client-3d against the live room server and deploys it to the Cloudflare Pages project "mysteryscapes-3d".
-# The 3D client needs the presence protocol (game-core `pose` / `set_inspecting`), and the server must allow the
+# The 3D client needs the presence protocol (game-core `pose3d` / `inspecting`), and the server must allow the
 # mysteryscapes-3d.pages.dev origin (apps/server/wrangler.toml ALLOWED_ORIGIN). Both ship with this branch's server:
 # either merge feat/3d into main (deploy.yml then redeploys the Worker), or tick "deploy_worker" below.
 on:
