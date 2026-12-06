@@ -568,7 +568,7 @@ export class App {
       this.stageWrap = wrap;
       const puzzle = h("section", { class: "panel casefile", testid: "puzzle-panel" });
       const clues = h("section", { class: "panel notebook" });
-      const search = h("details", { class: "panel search" });
+      const search = h("details", { class: "panel search", open: true });
       const hints = h("section", { class: "panel hints" });
       const pingBtn = h("button", { class: "btn small", testid: "ping-mode", title: "Point at something for your team (or Shift/right-click it)", onclick: (e) => this.togglePing(e.currentTarget as HTMLButtonElement) }, "📍 Point at…");
       const tools = h(

@@ -11,11 +11,12 @@ import { join } from "node:path";
 import { deduceAnswer, getRoom, FLOOR_PLANS } from "../packages/game-core/src/index.ts";
 import { root, log, sleep, stats, check, startServer, view, waitView, shot, setShotDir, collectFacts } from "./lib.mjs";
 
-setShotDir(process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots-2d"));
+setShotDir(process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots"));
+const RES = process.env.E2E_RES ?? "1";
 const hook = (page, expr, arg) => page.evaluate(expr, arg);
 const chars = (page) => hook(page, () => window.__mysteryscapes.chars);
 
-async function closeupOpen(page, objectId, timeout = 20000) {
+async function closeupOpen(page, objectId, timeout = 60000) {
   await page.waitForSelector(`[data-testid=closeup][data-object=${objectId}]`, { timeout });
   await page.waitForFunction(() => !document.querySelector(".cu-searching"), null, { timeout: 8000 });
 }
@@ -173,7 +174,7 @@ async function main() {
   }
   const [host, p2, p3] = pages;
   try {
-    await host.goto(`${base}/`);
+    await host.goto(`${base}/?res=${RES}`);
     await host.fill("[data-testid=name-input]", names[0]);
     await host.press("[data-testid=name-input]", "Tab");
     await host.click("[data-testid=opt-color-ruby]");
@@ -183,7 +184,7 @@ async function main() {
     const code = (await waitView(host, (v) => v.phase === "lobby", "lobby")).roomCode;
     const colors = ["mint", "violet"];
     for (const [i, p] of [p2, p3].entries()) {
-      await p.goto(`${base}/?room=${code}`);
+      await p.goto(`${base}/?room=${code}&res=${RES}`);
       await p.fill("[data-testid=name-input]", names[i + 1]);
       await p.press("[data-testid=name-input]", "Tab");
       await p.click(`[data-testid=opt-color-${colors[i]}]`);

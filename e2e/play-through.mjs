@@ -10,7 +10,7 @@
 import { chromium } from "playwright";
 import { join } from "node:path";
 import { deduceAnswer, getRoom } from "../packages/game-core/src/index.ts";
-import { root, log, sleep, stats, check, startServer, view, waitView, shot, clickCanvasObject, setShotDir, playRoom, collectFacts } from "./lib.mjs";
+import { root, log, sleep, stats, check, startServer, view, waitView, shot, clickCanvasObject, setShotDir, playRoom, collectFacts, waitCloseup } from "./lib.mjs";
 
 setShotDir(process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots"));
 const SHOTS = process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots");
@@ -37,7 +37,6 @@ async function main() {
     await host.fill("[data-testid=name-input]", names[0]);
     await host.press("[data-testid=name-input]", "Tab");
     await host.click("[data-testid=opt-color-ruby]");
-    await host.click("[data-testid=opt-hat-cap]");
     await shot(host, "01-menu-character.png");
     await host.click("[data-testid=create-room]");
     const code = (await waitView(host, (v) => v.phase === "lobby", "host lobby")).roomCode;
@@ -51,7 +50,6 @@ async function main() {
       await p.fill("[data-testid=name-input]", names[i + 1]);
       await p.press("[data-testid=name-input]", "Tab");
       await p.click(`[data-testid=opt-color-${colors[i + 1]}]`);
-      await p.click(`[data-testid=opt-body-${bodies[i + 1]}]`);
       check((await p.inputValue("[data-testid=join-code]")) === code, `${names[i + 1]}: invite link pre-fills the code`);
       await p.click("[data-testid=join-room]");
       await waitView(p, (v) => v.phase === "lobby", `${names[i + 1]} lobby`);
@@ -75,6 +73,8 @@ async function main() {
         const pub = (await view(p2)).run.current;
         const right = deduceAnswer(pub, await collectFacts(team1));
         const t = pub.input.type;
+        await p2.click("[data-testid=goto-device]");
+        await waitCloseup(p2, pub.objectId);
         if (t === "digits" || t === "word") {
           let wrong = t === "digits" ? "0".repeat(pub.input.length) : "WRONG";
           if (wrong === right) wrong = t === "digits" ? "1".repeat(pub.input.length) : "WRONGER";
@@ -168,13 +168,13 @@ async function main() {
     await p4.click("[data-testid=join-room]");
     await waitView(host, (v) => v.players.length === 4, "4 players");
     const coins = (await view(host)).wallet.coins;
-    if (coins >= 20) {
-      await host.click("[data-testid=buy-hat-detective]");
-      await waitView(host, (v) => v.wallet.unlocked.includes("hat:detective"), "purchase");
-      await host.click("[data-testid=opt-hat-detective]");
-      const ev = await waitView(p4, (v) => v.players.find((p) => p.customization.name === "Asha")?.customization.hat === "detective", "hat visible to others");
+    if (coins >= 25) {
+      await host.click("[data-testid=buy-color-midnight]");
+      await waitView(host, (v) => v.wallet.unlocked.includes("color:midnight"), "purchase");
+      await host.click("[data-testid=opt-color-midnight]");
+      const ev = await waitView(p4, (v) => v.players.find((p) => p.customization.name === "Asha")?.customization.color === "midnight", "coat colour visible to others");
       check(!!ev, `cosmetic bought with coins (${coins} -> ${(await view(host)).wallet.coins}) and visible to teammates`);
-    } else check(false, `expected >=20 coins to test shop, had ${coins}`);
+    } else check(false, `expected >=25 coins to test shop, had ${coins}`);
     const lv2 = await view(host);
     check(lv2.selectedRoom === "lighthouse", "next room pre-selected: Lighthouse Cellar");
     for (const p of pages) await p.click("[data-testid=ready]");

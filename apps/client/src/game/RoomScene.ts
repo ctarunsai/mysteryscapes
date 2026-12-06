@@ -18,7 +18,8 @@ export interface RoomSceneCallbacks {
   onLightning?(): void;
 }
 
-const RES = 2; // render scale: world is 960x540, canvas is 1920x1080
+/** Render scale: world is 960x540, canvas is 1920x1080. `?res=1` halves it (slow GPUs, CI). */
+const RES = new URLSearchParams(location.search).get("res") === "1" ? 1 : 2;
 const WALK_FACTOR = 0.55; // fraction of the server's max speed used for a natural walking pace
 const POSE_INTERVAL = 100;
 
@@ -417,7 +418,7 @@ export class RoomScene extends Phaser.Scene {
   update(): void {
     // wall-clock dt (Phaser's smoothed delta under-reports on slow frames, which made walking crawl)
     const nowMs = performance.now();
-    const dt = this.lastFrame ? Math.min(0.15, (nowMs - this.lastFrame) / 1000) : 0;
+    const dt = this.lastFrame ? Math.min(0.25, (nowMs - this.lastFrame) / 1000) : 0;
     this.lastFrame = nowMs;
     if (!this.me || !this.plan) return;
     const me = this.me;

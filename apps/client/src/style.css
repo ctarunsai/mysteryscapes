@@ -351,3 +351,4 @@ body[data-screen="playing"] .ticker { bottom: auto; top: 78px; left: calc(50% - 
   .inspect-prompt { font-size: 16px; bottom: 12px; }
   .closeup { position: fixed; }
 }
+body[data-screen="menu"], body[data-screen="lobby"] { background: transparent; }
