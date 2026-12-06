@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import WebSocket from "ws";
-import { deduceAnswer, getRoom, MemoryProfileStore, type ClientMessage, type ClientView, type RoomId, type ServerMessage } from "@mysteryscapes/game-core";
+import { MemoryProfileStore, type ClientMessage, type ClientView, type ServerMessage } from "@mysteryscapes/game-core";
 import { startServer } from "../src/node/server";
 import { MemoryFeedbackStore } from "../src/feedback";
 

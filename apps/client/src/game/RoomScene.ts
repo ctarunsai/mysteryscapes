@@ -164,6 +164,9 @@ export class RoomScene extends Phaser.Scene {
     this.moodTimers.forEach((t) => t.remove());
     this.moodTimers = [];
     this.chars.forEach((c) => c.destroy());
+    this.marks.forEach((m) => m.destroy());
+    this.marks = [];
+    this.marksSig = "";
     this.chars.clear();
     this.me = null;
     this.path = [];
@@ -564,6 +567,53 @@ export class RoomScene extends Phaser.Scene {
     const g = this.add.graphics().setDepth(25_000);
     g.fillStyle(found ? 0xffe39a : 0xffffff, found ? 0.22 : 0.1).fillPoints(poly.map(([x, y]) => new Phaser.Geom.Point(x, y)), true);
     this.tweens.add({ targets: g, alpha: 0, duration: 700, onComplete: () => g.destroy() });
+  }
+
+  /* ---------------- playtest 1: clue discovery marks ---------------- */
+  private marks: Phaser.GameObjects.GameObject[] = [];
+  private marksSig = "";
+  private glintIds: string[] = [];
+
+  /**
+   * Gentle glint on spots that hold one of MY unfound clues (the server only sends these after a delay or a hint),
+   * and a small tick on spots I already searched for the current lock.
+   */
+  setSpotMarks(glint: string[], searchedByMe: string[]): void {
+    if (!this.layout) return;
+    const sig = `${this.roomId}|${glint.join()}|${searchedByMe.join()}`;
+    if (sig === this.marksSig) return;
+    this.marksSig = sig;
+    this.glintIds = [...glint];
+    this.marks.forEach((m) => m.destroy());
+    this.marks = [];
+    const calm = document.documentElement.classList.contains("reduced-motion");
+    for (const id of searchedByMe) {
+      const poly = this.layout.hotspots[id];
+      if (!poly || glint.includes(id)) continue;
+      const top = poly.reduce((a, p) => (p[1] < a[1] ? p : a), poly[0]);
+      const c = centroid(poly);
+      const t = this.add.text(c.x, Math.max(14, top[1] - 4), "✓", { fontSize: "15px", fontStyle: "bold", color: "#f4e7c8", stroke: "#2a1d10", strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(24_000).setAlpha(0.85).setResolution(3);
+      this.marks.push(t);
+    }
+    for (const id of glint) {
+      const poly = this.layout.hotspots[id];
+      if (!poly) continue;
+      const c = centroid(poly);
+      const halo = this.add.image(c.x, c.y, "glow").setTint(0xffe7a8).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(90, 90).setAlpha(0).setDepth(24_000);
+      const star = this.add.text(c.x, c.y, "✦", { fontSize: "22px", color: "#fff3c4", stroke: "#6b4a12", strokeThickness: 2 }).setOrigin(0.5).setDepth(24_001).setAlpha(0).setResolution(3);
+      this.marks.push(halo, star);
+      // fade in slowly so it reads as a discovery nudge, not a flashing arrow
+      this.tweens.add({ targets: [halo, star], alpha: { from: 0, to: 0.9 }, duration: 1800 });
+      if (!calm) {
+        this.tweens.add({ targets: halo, scale: { from: halo.scale * 0.8, to: halo.scale * 1.15 }, alpha: { from: 0.35, to: 0.75 }, duration: 1400, yoyo: true, repeat: -1, delay: 1800, ease: "Sine.easeInOut" });
+        this.tweens.add({ targets: star, angle: 360, duration: 6000, repeat: -1 });
+      }
+    }
+  }
+
+  /** Test hook: spot marks currently drawn. */
+  get glinting(): string[] {
+    return [...this.glintIds];
   }
 
   /** Test hook: screen positions of characters (for e2e). */

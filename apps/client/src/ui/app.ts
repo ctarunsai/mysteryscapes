@@ -33,6 +33,12 @@ export class App {
   private conn: Connection | null = null;
   private view: ClientView | null = null;
   private clockSkew = 0; // serverNow - Date.now()
+  /** Playtest 1: empty searches in a row (drives the "clues are split" tip), and the pending glint resync. */
+  private emptySearches = 0;
+  private glintTimer = 0;
+  private glintFor = 0;
+  private splitTipShownRun = "";
+  private splitTip: HTMLElement | null = null;
   private screen: Screen | null = null;
   private root: HTMLElement;
   private toastBox = h("div", { class: "ticker", testid: "toasts", role: "status", "aria-live": "polite" });
@@ -239,7 +245,12 @@ export class App {
       case "inspect": {
         this.scene?.flashObject(e.objectId, e.found.length > 0);
         if (this.closeup && this.closeup.el.dataset.object === e.objectId) this.closeup.searched();
+        if (!e.found.length && getRoom(this.view?.run?.roomId ?? "study").objects.find((o) => o.id === e.objectId)?.kind === "hiding") {
+          this.emptySearches++;
+          if (this.emptySearches >= 3) this.showSplitTip(true);
+        }
         if (e.found.length) {
+          this.emptySearches = 0;
           this.coach.on("clue");
           audio.sparkle();
           buzz("clue");
@@ -841,6 +852,7 @@ export class App {
     const cur = run.current;
     if (cur && cur.id !== this.currentPuzzleId) {
       this.currentPuzzleId = cur.id;
+      this.emptySearches = 0;
       const device = room.objects.find((o) => o.id === cur.objectId);
       p.puzzle.replaceChildren(
         h("div", { class: "cf-kicker" }, `Lock ${run.puzzleIndex + 1} of ${run.puzzleCount}`),
@@ -879,8 +891,10 @@ export class App {
     const searched = new Map(run.searched.map((s) => [s.objectId, s.by]));
     const spots = room.objects.filter((o) => o.kind === "hiding");
     const mine = spots.filter((o) => (searched.get(o.id) ?? []).includes(v.you)).length;
+    this.paintClueDiscovery(v, spots.filter((o) => (searched.get(o.id) ?? []).includes(v.you)).map((o) => o.id));
     p.search.replaceChildren(
       h("summary", {}, h("b", {}, "Places to look"), h("small", { class: "muted" }, ` ${mine}/${spots.length} searched by you`)),
+      this.clueCountLine(v),
       h(
         "div",
         { class: "search-grid" },
@@ -905,6 +919,74 @@ export class App {
       );
     }
     if (this.modal && !run.current) this.closeModal();
+  }
+
+  /* ---------------- playtest 1: clue discovery ---------------- */
+  private clueCountLine(v: ClientView): HTMLElement {
+    const cc = v.run?.myClueCount;
+    if (!cc) return h("span", {});
+    if (cc.total === 0)
+      return h("p", { class: "clue-count none", testid: "clue-count" }, "🔎 No clues for you in this lock. Your teammates hold them, so ask what they found!");
+    const done = cc.found >= cc.total;
+    return h(
+      "p",
+      { class: `clue-count${done ? " done" : ""}`, testid: "clue-count", "data-found": String(cc.found), "data-total": String(cc.total) },
+      `🔎 Clues for you: ${cc.found} of ${cc.total} found`,
+      h("small", { class: "muted" }, done ? " · now compare notes with your team" : " · teammates have different ones"),
+    );
+  }
+
+  private paintClueDiscovery(v: ClientView, mineSearched: string[]): void {
+    const run = v.run;
+    if (!run) return;
+    this.scene?.setSpotMarks(run.glint ?? [], mineSearched);
+    // ask for a fresh view when the glint is due (the server decides; nothing is revealed early)
+    if (run.glintAt && !run.glint && run.glintAt !== this.glintFor) {
+      this.glintFor = run.glintAt;
+      window.clearTimeout(this.glintTimer);
+      const wait = Math.max(250, run.glintAt - (Date.now() + this.clockSkew) + 300);
+      this.glintTimer = window.setTimeout(() => this.conn?.send({ type: "sync" }), wait);
+    }
+    if (run.puzzleIndex === 0 && this.splitTipShownRun !== run.runId) this.showSplitTip(false);
+  }
+
+  /** "Clues are split between players" tip: once per device at the first lock, and again after 3 empty searches. */
+  private showSplitTip(afterEmpty: boolean): void {
+    const run = this.view?.run;
+    if (!run || this.splitTip || !this.stageWrap) return;
+    const KEY = "mysteryscapes.splittip.v1";
+    let seen = false;
+    try {
+      seen = localStorage.getItem(KEY) === "1";
+    } catch {
+      /* private mode */
+    }
+    if (!afterEmpty && (seen || this.coach.active)) {
+      this.splitTipShownRun = run.runId;
+      return;
+    }
+    if (afterEmpty && this.splitTipShownRun === run.runId + ":empty") return;
+    this.splitTipShownRun = afterEmpty ? run.runId + ":empty" : run.runId;
+    try {
+      localStorage.setItem(KEY, "1");
+    } catch {
+      /* private mode */
+    }
+    const close = () => {
+      tip.remove();
+      this.splitTip = null;
+    };
+    const tip = h(
+      "div",
+      { class: "split-tip", testid: "split-tip", role: "note" },
+      h("b", {}, afterEmpty ? "Nothing yet? That's normal." : "Clues are split between you"),
+      h("p", {}, "Each detective finds different notes, and only you can read yours. Search different spots, then talk: put your clues together to crack the lock."),
+      h("p", { class: "muted small" }, "Spots that hold one of your clues start to shimmer if you're stuck for a while."),
+      h("button", { class: "btn small", testid: "split-tip-ok", onclick: close }, "Got it"),
+    );
+    this.splitTip = tip;
+    this.stageWrap.append(tip);
+    window.setTimeout(() => this.splitTip === tip && close(), 20_000);
   }
 
   private paintHud(): void {
