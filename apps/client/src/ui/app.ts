@@ -103,12 +103,16 @@ export class App {
     const getView = () => this.view;
     const drop = () => this.conn?.dropForTest();
     const sceneHook = () => this.scene;
+    const debugWalk = () => ({ closeupOpen: !!this.closeup, closeupObject: this.closeup?.el.dataset.object ?? null, closeupInDom: !!this.closeup?.el.isConnected, screen: this.screen, ...(this.scene?.walkDebug() ?? {}) });
     (window as unknown as { __mysteryscapes: unknown }).__mysteryscapes = {
       get view() {
         return getView();
       },
       get chars() {
         return sceneHook()?.debugState() ?? [];
+      },
+      get walk() {
+        return debugWalk();
       },
       get near() {
         return sceneHook()?.nearObject ?? null;

@@ -391,6 +391,11 @@ export class RoomScene extends Phaser.Scene {
     this.tweens.add({ targets: ring, scaleX: 1.8, scaleY: 1.8, alpha: 0, duration: 550, onComplete: () => ring.destroy() });
   }
 
+  /** e2e diagnostics: the local walk state. */
+  walkDebug(): { path: number; pendingInspect: string | null; inputEnabled: boolean; me: { x: number; y: number; anim: string } | null; active: boolean } {
+    return { path: this.path.length, pendingInspect: this.pendingInspect, inputEnabled: this.inputEnabled, me: this.me ? { x: Math.round(this.me.x), y: Math.round(this.me.y), anim: this.me.anim } : null, active: this.sys.isActive() };
+  }
+
   walkTo(target: Vec2): void {
     if (!this.me) return;
     this.path = findPath(this.plan, this.me.pos, target);

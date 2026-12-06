@@ -192,7 +192,7 @@ async function cleanupLive() {
 
 async function main() {
   log("client:", BASE, "server:", SERVER);
-  const browser = await chromium.launch({ headless: !process.env.HEADED, executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+  const browser = await chromium.launch({ headless: !process.env.HEADED, executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"] });
   const lat = {};
   try {
     // ---------- 0. Server reachability, CORS, latency ----------

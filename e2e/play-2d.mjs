@@ -9,7 +9,7 @@
 import { chromium } from "playwright";
 import { join } from "node:path";
 import { deduceAnswer, getRoom, FLOOR_PLANS } from "../packages/game-core/src/index.ts";
-import { root, log, sleep, stats, check, startServer, view, waitView, shot, setShotDir, collectFacts } from "./lib.mjs";
+import { root, log, sleep, stats, check, startServer, view, waitView, shot, setShotDir, collectFacts, waitCloseup } from "./lib.mjs";
 const lockoutState = { done: false };
 
 setShotDir(process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots"));
@@ -17,9 +17,8 @@ const RES = process.env.E2E_RES ?? "1";
 const hook = (page, expr, arg) => page.evaluate(expr, arg);
 const chars = (page) => hook(page, () => window.__mysteryscapes.chars);
 
-async function closeupOpen(page, objectId, timeout = 60000) {
-  await page.waitForSelector(`[data-testid=closeup][data-object=${objectId}]`, { timeout });
-  await page.waitForFunction(() => !document.querySelector(".cu-searching"), null, { timeout: 8000 });
+async function closeupOpen(page, objectId, timeout = 90000) {
+  await waitCloseup(page, objectId, timeout);
 }
 async function closeCloseup(page) {
   await page.keyboard.press("Escape");
@@ -249,7 +248,7 @@ async function safetyChecks(pages) {
 async function main() {
   const { base, stop } = await startServer();
   log("server:", base);
-  const browser = await chromium.launch({ headless: !process.env.HEADED, executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const browser = await chromium.launch({ headless: !process.env.HEADED, executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--ignore-gpu-blocklist"] });
   const errors = [];
   const names = ["Asha", "Ravi", "Meera"];
   const pages = [];
