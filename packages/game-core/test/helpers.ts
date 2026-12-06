@@ -49,7 +49,7 @@ export function solveCurrentPuzzle(s: RoomState, ids: string[], ctx: ReturnType<
   }
   const views: ClientView[] = ids.map((id) => toClientView(s, id, null, ctx.now));
   const pub = views[0].run!.current!;
-  const facts = views.flatMap((v) => v.myClues.map((c) => c.fact));
+  const facts = views.flatMap((v) => v.myClues.filter((c) => c.puzzleId === pub.id).map((c) => c.fact));
   const answer = deduceAnswer(pub, facts);
   if (!answer) throw new Error("team could not deduce answer");
   const formatted = answer;

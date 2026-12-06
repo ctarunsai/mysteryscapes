@@ -5,6 +5,36 @@ export const MAX_AD_HINTS = 2;
 export const HINT_COIN_COST = 15;
 export const BONUS_COIN_MULTIPLIER = 0.5;
 
+/**
+ * Escalating wrong-guess lockout (anti brute-force), per puzzle and team-wide: after LOCKOUT_FREE_STRIKES wrong
+ * codes, each further wrong code locks the device for 5 s, doubling, capped at 60 s. Reset when the lock opens.
+ */
+export const LOCKOUT_FREE_STRIKES = 3;
+export const LOCKOUT_BASE_MS = 5_000;
+export const LOCKOUT_MAX_MS = 60_000;
+export function lockoutMs(strikes: number): number {
+  if (strikes < LOCKOUT_FREE_STRIKES) return 0;
+  return Math.min(LOCKOUT_MAX_MS, LOCKOUT_BASE_MS * 2 ** (strikes - LOCKOUT_FREE_STRIKES));
+}
+
+/** Ad pacing (client policy; the server only enforces the rewarded caps above). */
+export const AD_RULES = {
+  MIN_INTERSTITIAL_GAP_MS: 300_000,
+  NO_INTERSTITIAL_FIRST_ROOMS: 2,
+} as const;
+
+export interface AdStats {
+  roomsFinished: number;
+  lastInterstitialAt: number; // 0 = never
+}
+
+/** Interstitials only between rooms (caller), never in a new profile's first rooms, and at most one per 5 min. */
+export function canShowInterstitial(stats: AdStats, now: number, rules = AD_RULES): boolean {
+  if (stats.roomsFinished < rules.NO_INTERSTITIAL_FIRST_ROOMS) return false;
+  if (stats.lastInterstitialAt && now - stats.lastInterstitialAt < rules.MIN_INTERSTITIAL_GAP_MS) return false;
+  return true;
+}
+
 export interface ScoreInput {
   elapsedSeconds: number; // includes wrong-guess penalties
   targetSeconds: number;

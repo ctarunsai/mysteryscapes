@@ -1,11 +1,13 @@
 import type { Customization, Fact, PuzzlePublic, RoleId, RoomId, Vec2 } from "./types";
 import type { AnimState, Pose } from "./presence";
 import type { Anim, Facing } from "./movement";
+import type { Award } from "./awards";
 
-export const PROTOCOL_VERSION = 1;
+/** v2: Daily Case, lockout, awards, epilogue, share summary, notebook labels. Every v2 field is optional. */
+export const PROTOCOL_VERSION = 2;
 export const MAX_MESSAGE_BYTES = 4096;
 
-export type RoomChoice = RoomId | "random";
+export type RoomChoice = RoomId | "random" | "daily";
 export type Phase = "lobby" | "playing" | "results";
 
 /** Client -> server */
@@ -59,6 +61,10 @@ export interface ViewClue {
   objectId: string;
   text: string;
   fact: Fact; // the player's own private info (never the answer)
+  /** v2: device label for the notebook, e.g. "Safe" (from the device mapping, never the answer). */
+  puzzleLabel?: string;
+  /** v2: index of the puzzle this clue belongs to (notebook grouping). */
+  puzzleIndex?: number;
 }
 
 export interface ViewRun {
@@ -78,6 +84,12 @@ export interface ViewRun {
   adHintsLeft: number;
   hints: string[]; // revealed hints for the current puzzle
   searched: { objectId: string; by: string[] }[];
+  /** v2: server time until which the current device is locked after repeated wrong codes (team-wide). */
+  lockedUntil?: number;
+  /** v2: wrong codes on the current puzzle (drives the lockout warning). */
+  strikes?: number;
+  /** v2: present when this run is the Daily Case. */
+  daily?: { key: string };
 }
 
 export interface ViewResult {
@@ -91,6 +103,16 @@ export interface ViewResult {
   bonusClaimed: boolean;
   wrongGuesses: number;
   hintsUsed: number;
+  /** v2: spoiler-free per-lock summary for the share card. */
+  puzzles?: { wrong: number; hinted: boolean }[];
+  /** v2: positive-only team awards. */
+  awards?: Award[];
+  /** v2: "Case closed" reveal; only ever sent in the results phase. */
+  epilogue?: string[];
+  /** v2: present when the run was the Daily Case. */
+  daily?: { key: string };
+  /** v2: team size, for the share card. */
+  players?: number;
 }
 
 export interface Wallet {
@@ -108,11 +130,15 @@ export interface ClientView {
   roomsCompleted: number;
   players: ViewPlayer[];
   run: ViewRun | null;
-  myClues: ViewClue[];
+  myClues: ViewClue[]; // current puzzle only
+  /** v2: the player's OWN clues from already-solved puzzles, newest puzzle first (personal notebook). */
+  notebook?: ViewClue[];
   result: ViewResult | null;
   chat: ChatEntry[];
   wallet: Wallet | null;
   serverNow: number;
+  /** v2: today's Daily Case (server clock) so the lobby can label it. */
+  daily?: { key: string; roomId: RoomId };
 }
 
 export interface ChatEntry {
@@ -136,6 +162,8 @@ export type GameEvent =
   | { e: "advance"; puzzleIndex: number }
   | { e: "escaped" }
   | { e: "info"; text: string }
+  /** v2: the current device is locked for everyone until `until` (server time). */
+  | { e: "lockout"; puzzleId: string; until: number; seconds: number }
   | { e: "purchase"; ok: boolean; itemId: string; error?: string }
   | { e: "bonus"; coins: number }
   | { e: "pose3d"; playerId: string; pose: Pose; t: number };

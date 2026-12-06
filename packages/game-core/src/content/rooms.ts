@@ -18,6 +18,8 @@ export interface StoryVariant {
   id: string;
   intro: string;
   ending: string;
+  /** "Case closed" reveal shown only on the results screen (3-5 lines). */
+  epilogue: string[];
 }
 
 export interface RoomSkin {
@@ -78,16 +80,34 @@ const STUDY: RoomDef = {
       id: "study_heir",
       intro: "Professor Ashdown vanished the night before naming her heir. Her study locked itself behind you.",
       ending: "Behind the last lock: a will naming the gardener, who quietly kept the professor's research alive.",
+      epilogue: [
+        "Professor Ashdown was never missing. She was testing who would come looking.",
+        "The will names Mr. Pell, the gardener, who kept her notebooks safe through every winter.",
+        "Her heirs wanted the house. Pell wanted the research to go on.",
+        "She leaves the study to all of you, \"for the next curious minds.\"",
+      ],
     },
     {
       id: "study_forgery",
       intro: "Someone swapped the professor's star atlas for a forgery. The real one is still in this room, and so are you.",
       ending: "The forger was the professor's own nephew. The real atlas was inside the clock all along.",
+      epilogue: [
+        "The forged atlas had one star too many, a mistake no astronomer would make.",
+        "Young Edmund needed money and knew a buyer for the original.",
+        "He hid the real atlas inside the astronomical clock, meaning to collect it later.",
+        "You found it first. The atlas goes back on its shelf, and Edmund owes the professor an apology.",
+      ],
     },
     {
       id: "study_prank",
       intro: "Your old teacher invited you for tea, then the door clicked shut. 'One last exam,' says a note on the desk.",
       ending: "The professor steps out from behind the bookshelf, beaming. 'Top marks. Same time next year?'",
+      epilogue: [
+        "Every clue was planted by the professor herself.",
+        "She wanted to see her old students solve one more puzzle, together this time.",
+        "Tea is still warm on the sideboard.",
+        "Your report card: \"Excellent teamwork. Talks things through. Top marks.\"",
+      ],
     },
   ],
   skin: {
@@ -147,16 +167,34 @@ const LIGHTHOUSE: RoomDef = {
       id: "lh_keeper",
       intro: "The keeper hasn't lit the lamp in three nights and ships are drifting toward the rocks. The hatch slams behind you.",
       ending: "The keeper was trapped on the gallery above. Together you relight the lamp just as a trawler rounds the point.",
+      epilogue: [
+        "Old Tom the keeper went up to fix the lamp and the gallery door jammed behind him.",
+        "For three nights he waved a lantern that no one saw.",
+        "With the lamp lit again, the trawler Maryanne turns away from the rocks.",
+        "Tom insists on making everyone cocoa before you leave.",
+      ],
     },
     {
       id: "lh_smugglers",
       intro: "Smugglers use this cellar for their cargo. They locked you in when you came looking for your missing friend.",
       ending: "The telegraph reaches the coast guard. The smugglers' boat is met at the harbour, and your friend is safe.",
+      epilogue: [
+        "The \"fish crates\" were full of stolen ship's instruments.",
+        "Your friend had followed the smugglers and been locked in the store room above.",
+        "The coast guard meets their boat at first light.",
+        "The instruments go back to the harbour museum, and your friend gets a medal.",
+      ],
     },
     {
       id: "lh_ghost",
       intro: "Locals say a drowned navigator still signals from this lighthouse. Tonight, the lamp blinks a message just for you.",
       ending: "The 'ghost' was a stuck relay sending an old distress call. You finish the message it never could.",
+      epilogue: [
+        "There was no drowned navigator, only a relay stuck since a storm forty years ago.",
+        "It had been tapping out half of an old distress call ever since.",
+        "You finish the message, and the old circuit finally goes quiet.",
+        "Somewhere out at sea, a lighthouse log records: \"Signal answered.\"",
+      ],
     },
   ],
   skin: {
