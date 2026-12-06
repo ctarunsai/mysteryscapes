@@ -27,10 +27,16 @@ const counter = (p) => p.textContent("[data-testid=clue-count]").catch(() => "")
 /** Walk up to a spot, inspect it the way this player would (E on laptops, tap the prompt on phones), and read the result. */
 async function search(p, id) {
   await p.evaluate((x) => window.__ms3d.teleportTo(x), id);
-  const prompt = await waitFor(async () => (await world(p))?.prompt, `prompt near ${id}`, 15000).catch(() => null);
-  if (!prompt) return { id, result: "no-prompt" };
-  if (p === phone) await p.tap("[data-testid=inspect-prompt]").catch(() => p.click("[data-testid=inspect-prompt]"));
-  else await p.keyboard.press("e");
+  // walk up to it: the prompt should name this spot; if a neighbouring object wins the prompt, players tap/click the
+  // object itself instead (same as __ms3d.inspect)
+  let prompt = await waitFor(async () => ((await world(p))?.prompt === id ? id : null), `prompt for ${id}`, 6000).catch(() => null);
+  if (prompt) {
+    if (p === phone) await p.tap("[data-testid=inspect-prompt]").catch(() => p.click("[data-testid=inspect-prompt]"));
+    else await p.keyboard.press("e");
+  } else {
+    prompt = id;
+    await p.evaluate((x) => window.__ms3d.inspect(x), id);
+  }
   const result = await waitFor(
     () => p.evaluate(() => (document.querySelector("[data-testid=closeup-clue]") ? "clue" : document.querySelector("[data-testid=closeup-empty]") ? "empty" : document.querySelector("[data-testid=closeup-device-idle]") ? "device" : null)),
     `close-up result at ${prompt}`,
@@ -73,6 +79,7 @@ try {
   // ---- blind exploration: 3 random spots each; empty spots must say a teammate may find something
   const visited = new Map(players.map((p) => [p, new Set()]));
   let sawEmpty = false;
+  let tabSwitched = false;
   for (const p of players) {
     for (const id of shuffle(spots).slice(0, 3)) {
       const before = await myCount(p);
@@ -89,7 +96,8 @@ try {
       await closeCloseup(p);
 
       // mid-room tab switch: Karthik flips to another tab for 15 s after his first spot
-      if (p === guest && visited.get(p).size === 1) {
+      if (p === guest && !tabSwitched) {
+        tabSwitched = true;
         const gid = (await view(guest)).you;
         await setVisible(guest, false);
         await until(host, (v) => v.players.find((x) => x.id === gid)?.away === true, "host sees Karthik away", 20000);
@@ -107,7 +115,7 @@ try {
   check(sawEmpty, "blind searching hit at least one empty spot, and it said a teammate may find something");
 
   // ---- a hint is available and readable (and makes your own spots glint sooner)
-  await host.click("[data-testid=hint]").catch(() => {});
+  await host.click("[data-testid=hint-tokens]").catch(() => {});
   const modal = await host.waitForSelector("[data-testid=hint-modal]", { timeout: 10000 }).then(() => true, () => false);
   check(modal, "hint button opens the hint options");
   const tokenBtn = await host.$("[data-testid=hint-token]");
