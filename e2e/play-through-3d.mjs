@@ -187,6 +187,19 @@ async function playRoom(roomId, label) {
       await guest.keyboard.down(held);
     }
   }
+  // the local jog is running but its pose is still in flight (slow software-GL runner): keep jogging a few seconds more
+  for (let i = 0; i < 24 && jogSeen !== "run"; i++) {
+    await sleep(250);
+    const gw = await world(guest);
+    jogLocal = gw.anim;
+    jogSeen = (await world(host)).remotes[0]?.anim;
+    if (Math.hypot(gw.pos.x - lastPos.x, gw.pos.z - lastPos.z) < 0.02) {
+      await guest.keyboard.up(held);
+      held = dirs[(dirs.indexOf(held) + 1) % dirs.length];
+      await guest.keyboard.down(held);
+    }
+    lastPos = gw.pos;
+  }
   if (held !== "w") {
     await guest.keyboard.up(held);
     await guest.keyboard.down("w");
