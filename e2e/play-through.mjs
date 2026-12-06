@@ -44,7 +44,7 @@ async function main() {
 
     // ---------- Friends join via invite link ----------
     const colors = ["ruby", "mint", "violet", "sun"];
-    const bodies = ["classic", "round", "classic", "round"];
+
     for (const [i, p] of [p2, p3].entries()) {
       await p.goto(`${base}/?room=${code}&${q}`);
       await p.fill("[data-testid=name-input]", names[i + 1]);
