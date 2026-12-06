@@ -190,13 +190,15 @@ export class App {
     this.screen = s;
     clear(this.root);
     this.root.className = `app screen-${s}`;
+    window.scrollTo(0, 0); // new screen starts at the top (matters on phones, where the lobby scrolls)
+    // force the clue/hint panels to render on the first view of a screen (an empty clue list has signature "")
+    this.clueSig = this.hintSig = "\u0000";
     if (s !== "playing") {
       this.game?.destroy(true);
       this.game = null;
       this.scene = null;
       window.clearInterval(this.timerHandle);
       this.currentPuzzleId = null;
-      this.clueSig = this.hintSig = "";
     }
     return true;
   }

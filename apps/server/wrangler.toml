@@ -17,5 +17,6 @@ tag = "v1"
 new_sqlite_classes = ["RoomDO", "ProfileDO"]
 
 [vars]
-# Set to your Pages URL after the first deploy, e.g. "https://mysteryscapes.pages.dev"
-ALLOWED_ORIGIN = "*"
+# Origins allowed to call the API / open WebSockets (prod Pages site, its preview deployments, local dev).
+# For `wrangler dev` with another origin, override in apps/server/.dev.vars (gitignored): ALLOWED_ORIGIN="*"
+ALLOWED_ORIGIN = "https://mysteryscapes.pages.dev,https://*.mysteryscapes.pages.dev,http://localhost:5173,http://127.0.0.1:5173"

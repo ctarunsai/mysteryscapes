@@ -156,8 +156,11 @@ function scanFrames(p) {
     const strs = strings(m);
     for (const a of answers) {
       if (a.session !== p.session || f.t >= a.t) continue;
-      const hit = strs.some((s) => s === a.answer || (/[A-Za-z]/.test(a.answer) && a.answer.length >= 4 && s.toUpperCase().includes(a.answer.toUpperCase()) && !s.startsWith("pl_")));
-      if (hit) problems.push(`${p.name}: answer "${a.answer}" visible before it was submitted`);
+      // answers are upper-case words / digit strings / glyph strings / comma lists; match case-sensitively as a whole token
+      // (room objects such as the Lighthouse's "anchor" / "Old Anchor" share words with the cipher pool but are not answers)
+      const re = new RegExp(`(^|[^A-Za-z0-9])${a.answer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9])`);
+      const hit = strs.find((s) => s === a.answer || (a.answer.length >= 4 && re.test(s)));
+      if (hit) problems.push(`${p.name}: answer "${a.answer}" visible before it was submitted in "${hit.slice(0, 80)}"`);
     }
   }
   return problems;
@@ -316,6 +319,9 @@ async function main() {
     await sleep(800);
     const canvasBox = await b3.page.locator("[data-testid=stage] canvas").boundingBox();
     record("mobile viewport: game canvas renders on screen", !!canvasBox && canvasBox.width > 200 && canvasBox.x >= -1, canvasBox ? `${Math.round(canvasBox.width)}×${Math.round(canvasBox.height)}` : "missing");
+    const scrollY = await b3.page.evaluate(() => window.scrollY);
+    const cluePanel = await b3.page.locator("[data-testid=clue-list-empty], [data-testid=clue-list]").count();
+    record("mobile viewport: play screen opens at the top with the clue panel rendered", scrollY === 0 && cluePanel === 1, `scrollY ${scrollY}, clue panel ${cluePanel ? "shown" : "missing"}`);
     await shot(b3.page, "B02-mobile-in-game.png");
     const firstHiding = getRoom("study").objects.find((o) => o.kind === "hiding").id;
     await b3.page.tap(`[data-testid=search-${firstHiding}]`);

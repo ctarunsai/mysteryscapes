@@ -6,15 +6,26 @@ This guide takes you from "it runs on my laptop" to "my friends can play at a pu
 
 | Piece | Cloudflare product | Public URL (default) |
 | --- | --- | --- |
-| Room server (`apps/server`): a **Worker** routing to one **`RoomDO` Durable Object per room** (plus one `ProfileDO` per player profile) | Workers + Durable Objects | `https://mysteryscapes-server.<your-subdomain>.workers.dev` (the name comes from `apps/server/wrangler.toml`) |
-| Browser client (`apps/client`, static Vite build) | Pages | `https://<pages-project>.pages.dev` |
+| Room server (`apps/server`): a **Worker** routing to one **`RoomDO` Durable Object per room** (plus one `ProfileDO` per player profile) | Workers + Durable Objects | **Live: <https://mysteryscapes-server.ctarunsai.workers.dev>** (pattern `https://mysteryscapes-server.<subdomain>.workers.dev`; name from `apps/server/wrangler.toml`) |
+| Browser client (`apps/client`, static Vite build) | Pages | **Live: <https://mysteryscapes.pages.dev>** (Pages project `mysteryscapes`; every deploy also gets `https://<hash>.mysteryscapes.pages.dev`) |
 
 **The two routes**
 
 1. **Primary: GitHub Actions CI/CD.** Push to `main` on [github.com/ctarunsai/mysteryscapes](https://github.com/ctarunsai/mysteryscapes). `ci.yml` tests the push, and then `deploy.yml` deploys the server and the client with wrangler. You set this up once (sections 1–4).
 2. **Alternative: manual deploy from your laptop** with `npx wrangler ...` (section 5). This is useful for the very first try, for debugging, or if Actions is down.
 
-> **Status note.** The server and client were being finished when this was written (see `PROGRESS.md`), and `deploy.yml` is being added by the build. If a step here disagrees with the workflow file or `wrangler.toml`, the file wins. Please fix this doc.
+> **Status (Dec 2026): deployed and live-tested.** `deploy.yml` is in the repo and runs after every green CI run on `main` (or via **Actions → Deploy → Run workflow**). Real values it uses:
+>
+> | Setting | Value | Where |
+> | --- | --- | --- |
+> | Pages project | `mysteryscapes` → <https://mysteryscapes.pages.dev> | `env.PAGES_PROJECT` in `deploy.yml` (created automatically if missing) |
+> | Worker | `mysteryscapes-server` → <https://mysteryscapes-server.ctarunsai.workers.dev> | `name` in `apps/server/wrangler.toml` |
+> | workers.dev subdomain | `ctarunsai` (registered by the workflow's first run via the Cloudflare API) | step "Ensure a workers.dev subdomain exists" |
+> | Client build vars | `VITE_SERVER_URL` = the Worker URL parsed from `wrangler deploy` output, `VITE_AD_PROVIDER=none` | step "Build client against the Worker" |
+> | Server vars | `ALLOWED_ORIGIN = "https://mysteryscapes.pages.dev,https://*.mysteryscapes.pages.dev,http://localhost:5173,http://127.0.0.1:5173"` | `[vars]` in `wrangler.toml` |
+> | Secrets | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | GitHub → Settings → Secrets → Actions |
+>
+> If a step below disagrees with the workflow file or `wrangler.toml`, the file wins.
 
 ---
 
@@ -25,19 +36,21 @@ This guide takes you from "it runs on my laptop" to "my friends can play at a pu
 - Worker `mysteryscapes-server`, entry `src/worker/index.ts`, `compatibility_date = "2025-11-01"`.
 - Durable Object bindings `ROOMS` → class `RoomDO` (one per room) and `PROFILES` → class `ProfileDO` (one per player profile).
 - Migration `v1` with `new_sqlite_classes = ["RoomDO", "ProfileDO"]`. This is correct for the free plan, where "only Durable Objects with SQLite storage backend are available" ([DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)). Never edit a deployed migration tag; add `v2`, `v3`, … for class changes ([DO migrations](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/)).
-- `[vars] ALLOWED_ORIGIN = "*"`: the CORS origin the Worker allows. Set it to your Pages URL after the first deploy.
+- `[vars] ALLOWED_ORIGIN`: comma-separated origins allowed to call the API and open WebSockets (`*`, exact origins, or `https://*.host` wildcards). Set to the Pages site, its preview deployments and local Vite dev. Browser requests from any other origin get `403`. For `wrangler dev` with a different origin put `ALLOWED_ORIGIN="*"` in `apps/server/.dev.vars` (gitignored).
 - `account_id = "…"` is set in the file. It must be **your** account ID (the same value as the `CLOUDFLARE_ACCOUNT_ID` secret). If you deploy to a different account, change or remove that line.
 
 Before you rely on the free plan for real players, check these (see section 8 for why):
 
-- [ ] The room Durable Object uses the **WebSocket Hibernation API** (`this.ctx.acceptWebSocket(ws)` plus `webSocketMessage`/`webSocketClose` methods) instead of `server.accept()`. It doesn't keep a 1-second `setInterval` running, or at least clears it when the last socket closes. Grace-period expiry can use a DO [alarm](https://developers.cloudflare.com/durable-objects/api/alarms/), and the soft timer can be computed from `startedAt`/`serverNow`. *At the time of writing `src/worker/index.ts` uses `server.accept()` and a ticker that is never cleared, so a room stays awake and billed for duration.*
-- [ ] Room snapshots aren't written to storage on *every* change, especially `move` and chat. Writes count against **100,000 rows written per day**. Debounce them or write only on meaningful changes (phase, solve, join or leave).
-- [ ] Finished or abandoned rooms clean up their storage (`ctx.storage.deleteAll()`, for example from an alarm after the results grace period).
+Status: all three items below are **done** in `apps/server/src/worker/index.ts` (hibernation via `ctx.acceptWebSocket` + `serializeAttachment`, alarms for grace-period expiry and a 30-minute idle cleanup, snapshots debounced to one write per 1.5 s, `ctx.storage.deleteAll()` for finished/abandoned rooms).
+
+- [x] The room Durable Object uses the **WebSocket Hibernation API** (`this.ctx.acceptWebSocket(ws)` plus `webSocketMessage`/`webSocketClose` methods) instead of `server.accept()`. It doesn't keep a 1-second `setInterval` running, or at least clears it when the last socket closes. Grace-period expiry can use a DO [alarm](https://developers.cloudflare.com/durable-objects/api/alarms/), and the soft timer can be computed from `startedAt`/`serverNow`.
+- [x] Room snapshots aren't written to storage on *every* change, especially `move` and chat. Writes count against **100,000 rows written per day**. Debounce them or write only on meaningful changes (phase, solve, join or leave).
+- [x] Finished or abandoned rooms clean up their storage (`ctx.storage.deleteAll()`, for example from an alarm after the results grace period).
 
 ## 1. Create a free Cloudflare account
 
 1. Sign up at https://dash.cloudflare.com/sign-up and verify your email. The free plan is fine, and you don't need to add a card.
-2. In the dashboard, open **Workers & Pages** once. The first time, Cloudflare asks you to pick your **workers.dev subdomain** (for example `tarun`). Your Worker URL will be `https://mysteryscapes-server.tarun.workers.dev`. Deploys fail until this subdomain exists.
+2. In the dashboard, open **Workers & Pages** once. The first time, Cloudflare asks you to pick your **workers.dev subdomain** (for example `tarun`). Your Worker URL will be `https://mysteryscapes-server.tarun.workers.dev`. Deploys fail until this subdomain exists. (`deploy.yml` now registers one automatically if the account has none; this account got `ctarunsai`.)
 3. Find your **Account ID**: in **Workers & Pages** it appears in the right-hand sidebar (or in the account home page's **API** section). You can also run `npx wrangler whoami` after section 5.1. Copy it; it's not a secret, but treat it as config.
 
 ## 2. Create a Cloudflare API token for GitHub Actions
@@ -138,7 +151,7 @@ cd apps/server && npx wrangler tail    # live logs from the deployed Worker / Du
 ## 6. Config wiring and secrets
 
 - **Client → server URL:** `VITE_SERVER_URL` at build time (above). Changing it means rebuilding the client.
-- **Server plain config:** `[vars]` in `wrangler.toml` ([environment variables](https://developers.cloudflare.com/workers/configuration/environment-variables/)). Today that's `ALLOWED_ORIGIN`. After the first deploy, change it from `"*"` to your Pages URL (e.g. `https://mysteryscapes.pages.dev`) and redeploy.
+- **Server plain config:** `[vars]` in `wrangler.toml` ([environment variables](https://developers.cloudflare.com/workers/configuration/environment-variables/)). Today that's `ALLOWED_ORIGIN`, already set to the Pages URL (plus preview and local-dev origins).
 - **Server secrets** (later, for example a challenge-seed HMAC key or a Supabase service key): `npx wrangler secret put NAME`. These are never committed. For local `wrangler dev`, put them in `apps/server/.dev.vars` (already in `.gitignore`).
 - **Durable Object bindings:** `ROOMS` → `RoomDO` and `PROFILES` → `ProfileDO`. The Worker uses `env.ROOMS.idFromName(roomCode)` so that every player with the same code reaches the same object.
 
