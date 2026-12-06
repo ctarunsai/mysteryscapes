@@ -220,7 +220,8 @@ export class Closeup {
     const btns = this.el.querySelectorAll<HTMLButtonElement>("[data-testid=submit-answer]");
     btns.forEach((b) => (b.disabled = left > 0));
     if (left > 0) {
-      if (!this.lockBanner) {
+      // a re-render (replaceChildren) drops the old banner from the DOM: make a new one, or the countdown silently vanishes
+      if (!this.lockBanner?.isConnected) {
         this.lockBanner = h("div", { class: "cu-lock", testid: "lockout", role: "status", "aria-live": "polite" });
         this.controls.prepend(this.lockBanner);
       }

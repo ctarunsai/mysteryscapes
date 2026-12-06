@@ -166,8 +166,13 @@ async function playRoom2d(pages, roomId, tag) {
         await solver.fill(`[data-testid=answer-${isDigits ? "digits" : "word"}]`, wrong);
         await solver.click("[data-testid=submit-answer]");
       }
-      const jammed = await solver.waitForSelector("[data-testid=lockout]", { timeout: 15000 }).then(() => true, () => false);
-      const disabled = jammed && (await solver.$eval("[data-testid=submit-answer]", (b) => b.disabled));
+      // poll with evaluate (not rAF-driven selector waits, which stall on 2-5 fps software-GL CI pages)
+      let jammed = false;
+      let disabled = false;
+      for (let t = 0; t < 30 && !(jammed && disabled); t++) {
+        [jammed, disabled] = await solver.evaluate(() => [!!document.querySelector("[data-testid=lockout]"), !!document.querySelector("[data-testid=submit-answer]")?.disabled]);
+        if (!(jammed && disabled)) await sleep(250);
+      }
       check(jammed && disabled, `${tag}: 3 wrong codes jam the ${pub.objectId} (countdown shown, submit disabled)`);
       const lv = await view(pages[(i + 1) % pages.length]);
       check(!!lv.run.lockedUntil, `${tag}: teammates get the same lock countdown`);
