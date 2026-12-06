@@ -39,3 +39,4 @@
 - main CI 47675631982 (2484131) FAILED: "3 wrong codes jam the typewriter" (word lock) on CI, same as 47658664223; the teammate countdown check passed, so the server did lock. Deploy 47677742404 was skipped, so live stays at d68884b (healthy).
   - Real latent client bug found while checking: closeup.paintLock() kept a reference to a lock banner that a re-render (replaceChildren) had removed, so a re-render during a lockout made the countdown disappear for that player (submit stayed disabled). Fixed: it rebuilds the banner when it's no longer connected.
   - Test: the jam check now polls with evaluate (banner present AND submit disabled), not an rAF-driven selector wait.
+- merged to main 80ac75e; main CI https://github.com/ctarunsai/mysteryscapes/actions/runs/47678043534
