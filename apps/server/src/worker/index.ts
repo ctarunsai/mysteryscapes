@@ -6,12 +6,18 @@ import { DurableObject } from "cloudflare:workers";
 import { applyPurchase, type Profile, type ProfileStore, type PurchaseResult, type RoomState, type RunRecord } from "@mysteryscapes/game-core";
 import { RoomSession, isRoomCode, makeRoomCode, type Conn } from "../session";
 import { corsHeaders, isOriginAllowed, parseAllowList } from "../origin";
+import { roomCreationLimiters, takeAll } from "../security";
 
 export interface Env {
   ROOMS: DurableObjectNamespace<RoomDO>;
   PROFILES: DurableObjectNamespace<ProfileDO>;
   ALLOWED_ORIGIN?: string; // comma-separated, e.g. "https://mysteryscapes.pages.dev,https://*.mysteryscapes.pages.dev"; "*" if unset
+  /** Optional Cloudflare Rate Limiting binding ([[ratelimits]] in wrangler.toml). Falls back to in-memory limits. */
+  ROOM_CREATE_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }
+
+// Per-isolate fallback limiter (best effort; the RL binding is global).
+const createLimit = roomCreationLimiters();
 
 const randomHex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const randomFloat = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -212,6 +218,11 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (url.pathname === "/api/health") return Response.json({ ok: true }, { headers: cors });
     if (url.pathname === "/api/rooms" && req.method === "POST") {
+      const ip = req.headers.get("CF-Connecting-IP") ?? "unknown";
+      const local = takeAll(createLimit, ip, Date.now());
+      const global = env.ROOM_CREATE_LIMITER ? await env.ROOM_CREATE_LIMITER.limit({ key: ip }) : { success: true };
+      if (!local.ok || !global.success)
+        return Response.json({ error: "Too many rooms created. Please wait a moment." }, { status: 429, headers: { ...cors, "Retry-After": String(local.retryAfter || 60) } });
       for (let i = 0; i < 5; i++) {
         const code = makeRoomCode(() => crypto.getRandomValues(new Uint8Array(1))[0]);
         const stub = env.ROOMS.get(env.ROOMS.idFromName(code));

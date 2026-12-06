@@ -254,6 +254,37 @@ describe("realtime extras", () => {
     fifth.close();
   });
 
+  it("walking: pose streams are relayed to teammates as events (no full state), inspecting is shared", async () => {
+    const code = await createRoom();
+    const a = new Bot("Walker");
+    const b = new Bot("Watcher");
+    await a.join(code);
+    await b.join(code);
+    a.send({ type: "set_ready", ready: true });
+    b.send({ type: "set_ready", ready: true });
+    await a.waitView((v) => v.players.length === 2 && v.players.every((p) => p.ready));
+    a.send({ type: "start" });
+    await Promise.all([a, b].map((x) => x.waitView((v) => v.phase === "playing")));
+    const me = a.view!.players.find((p) => p.id === a.playerId)!;
+    const statesBefore = b.msgs.filter((m) => m.type === "state").length;
+    await new Promise((r) => setTimeout(r, 120));
+    a.send({ type: "pose", x: me.pos.x + 12, y: me.pos.y - 6, facing: "NE", anim: "walk" });
+    const ev = await b.wait((m) => m.type === "event" && m.event.e === "pose" && m.event.playerId === a.playerId);
+    if (ev.type === "event" && ev.event.e === "pose") {
+      expect(ev.event.facing).toBe("NE");
+      expect(ev.event.anim).toBe("walk");
+      expect(Math.abs(ev.event.x - (me.pos.x + 12))).toBeLessThan(1);
+    }
+    await new Promise((r) => setTimeout(r, 80));
+    expect(b.msgs.filter((m) => m.type === "state").length).toBe(statesBefore);
+    a.send({ type: "inspecting", objectId: "desk" });
+    const ins = await b.wait((m) => m.type === "event" && m.event.e === "inspecting");
+    expect(ins.type === "event" && ins.event.e === "inspecting" && ins.event.objectId).toBe("desk");
+    await b.waitView((v) => v.players.find((p) => p.id === a.playerId)?.inspecting === "desk");
+    a.close();
+    b.close();
+  });
+
   it("malformed and oversized frames are rejected without crashing the room", async () => {
     const code = await createRoom();
     const a = new Bot("A");
@@ -266,7 +297,7 @@ describe("realtime extras", () => {
     await a.wait((m) => m.type === "event" && m.event.e === "chat");
     a.close();
   });
-  it("presence: poses and inspecting are relayed as events without full state broadcasts", async () => {
+  it("3D presence: pose3d streams are relayed as events without full state broadcasts", async () => {
     const code = await createRoom();
     const a = new Bot("A"), b = new Bot("B");
     await a.join(code);
@@ -277,21 +308,21 @@ describe("realtime extras", () => {
     await Promise.all([a, b].map((x) => x.waitView((v) => v.phase === "playing")));
     const statesBefore = b.msgs.filter((m) => m.type === "state").length;
     for (let i = 0; i < 5; i++) {
-      a.send({ type: "pose", x: i * 0.5, z: 1, ry: 0.3, anim: "walk" });
+      a.send({ type: "pose3d", x: i * 0.1, z: 1, ry: 0.3, anim: "walk" });
       await new Promise((r) => setTimeout(r, 60));
     }
     await new Promise((r) => setTimeout(r, 150));
-    const poses = b.msgs.flatMap((m) => (m.type === "event" && m.event.e === "pose" ? [m.event] : []));
+    const poses = b.msgs.flatMap((m) => (m.type === "event" && m.event.e === "pose3d" ? [m.event] : []));
     expect(poses.length).toBe(5);
     expect(poses.every((p) => p.playerId === a.playerId)).toBe(true);
-    expect(poses[4].pose).toMatchObject({ x: 2, z: 1, ry: 0.3, anim: "walk" });
-    a.send({ type: "set_inspecting", objectId: "safe" });
-    await b.wait((m) => m.type === "event" && m.event.e === "inspecting" && m.event.objectId === "safe");
+    expect(poses[4].pose).toMatchObject({ x: 0.4, z: 1, ry: 0.3, anim: "walk" });
     expect(b.msgs.filter((m) => m.type === "state").length).toBe(statesBefore); // no state spam
+    a.send({ type: "inspecting", objectId: "safe" });
+    await b.wait((m) => m.type === "event" && m.event.e === "inspecting" && m.event.objectId === "safe");
     // the stored pose rides along on the next real state change (e.g. a chat-free change: a hint)
     a.send({ type: "hint" });
     const v = await b.waitView((v) => (v.run?.hints.length ?? 0) > 0);
-    expect(v.players.find((p) => p.id === a.playerId)!.pose).toMatchObject({ x: 2, z: 1, anim: "walk" });
+    expect(v.players.find((p) => p.id === a.playerId)!.pose3d).toMatchObject({ x: 0.4, z: 1, anim: "walk" });
     expect(v.players.find((p) => p.id === a.playerId)!.inspecting).toBe("safe");
     a.close();
     b.close();

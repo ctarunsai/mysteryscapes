@@ -9,59 +9,60 @@ import type { FloorPlan } from "../movement";
 const P = (pts: [number, number][]): Vec2[] => pts.map(([x, y]) => ({ x, y }));
 
 const STUDY_PLAN: FloorPlan = {
-  walkable: P([[20, 352], [255, 343], [600, 340], [700, 352], [870, 398], [946, 462], [946, 534], [14, 534]]),
+  walkable: P([[20, 352], [120, 340], [255, 330], [600, 328], [810, 332], [900, 372], [946, 420], [946, 534], [14, 534]]),
   obstacles: [
-    P([[14, 352], [112, 352], [112, 420], [14, 420]]), // potted fern
-    P([[252, 330], [502, 330], [502, 392], [252, 392]]), // writing desk (against the wall)
-    P([[696, 350], [874, 350], [874, 403], [696, 403]]), // armchair
-    P([[864, 394], [960, 394], [960, 456], [864, 456]]), // globe stand
+    P([[14, 356], [100, 356], [100, 418], [14, 418]]), // potted fern
+    P([[108, 328], [252, 328], [252, 354], [108, 354]]), // display case legs
+    P([[258, 342], [500, 342], [500, 392], [258, 392]]), // writing desk (you can squeeze behind it)
+    P([[704, 372], [888, 372], [888, 418], [704, 418]]), // wing armchair (room behind it, by the fire)
+    P([[860, 394], [960, 394], [960, 458], [860, 458]]), // globe stand
   ],
   spawn: P([[470, 470], [560, 480], [380, 488], [650, 492]]),
   approach: {
-    bookshelf: { x: 132, y: 372, facing: "NW" },
-    portrait: { x: 236, y: 360, facing: "N" },
-    display_case: { x: 182, y: 366, facing: "N" },
-    plant: { x: 128, y: 440, facing: "W" },
-    desk: { x: 318, y: 410, facing: "N" },
-    typewriter: { x: 436, y: 408, facing: "N" },
-    astro_clock: { x: 372, y: 412, facing: "N" },
-    door: { x: 538, y: 360, facing: "N" },
-    fireplace: { x: 648, y: 368, facing: "N" },
-    safe: { x: 842, y: 416, facing: "NE" },
-    armchair: { x: 762, y: 424, facing: "N" },
-    globe: { x: 852, y: 476, facing: "NE" },
+    bookshelf: { x: 124, y: 378, facing: "NW" },
+    portrait: { x: 238, y: 366, facing: "N" },
+    display_case: { x: 182, y: 370, facing: "N" },
+    plant: { x: 122, y: 442, facing: "W" },
+    desk: { x: 318, y: 412, facing: "N" },
+    typewriter: { x: 430, y: 410, facing: "N" },
+    astro_clock: { x: 370, y: 336, facing: "N" },
+    door: { x: 532, y: 346, facing: "N" },
+    fireplace: { x: 660, y: 356, facing: "N" },
+    safe: { x: 832, y: 354, facing: "N" },
+    armchair: { x: 764, y: 438, facing: "N" },
+    globe: { x: 846, y: 486, facing: "E" },
     rug: { x: 560, y: 452, facing: "S" },
   },
-  depth: { yBack: 340, yFront: 540, hBack: 205, hFront: 300 },
+  depth: { yBack: 330, yFront: 540, hBack: 186, hFront: 272 },
 };
 
 const LIGHTHOUSE_PLAN: FloorPlan = {
-  walkable: P([[86, 366], [540, 362], [700, 370], [842, 394], [950, 455], [950, 534], [8, 534], [8, 482], [52, 400]]),
+  walkable: P([[10, 420], [100, 396], [176, 368], [300, 354], [540, 350], [720, 356], [860, 398], [950, 440], [950, 534], [10, 534]]),
   obstacles: [
-    P([[48, 398], [286, 398], [286, 480], [48, 480]]), // sea chest
-    P([[430, 424], [648, 424], [648, 480], [430, 480]]), // tide gears plinth
-    P([[540, 352], [706, 352], [706, 372], [540, 372]]), // telegraph table legs
-    P([[660, 366], [836, 366], [836, 413], [660, 413]]), // supply crate
-    P([[795, 405], [956, 405], [956, 456], [795, 456]]), // anchor
-    P([[268, 352], [352, 352], [352, 374], [268, 374]]), // signal lamp tripod
+    P([[52, 410], [285, 410], [285, 492], [52, 492]]), // sea chest
+    P([[428, 428], [650, 428], [650, 482], [428, 482]]), // tide gears plinth
+    P([[538, 345], [708, 345], [708, 390], [538, 390]]), // telegraph table
+    P([[666, 368], [834, 368], [834, 414], [666, 414]]), // supply crate
+    P([[800, 408], [950, 408], [950, 456], [800, 456]]), // anchor
+    P([[268, 350], [354, 350], [354, 372], [268, 372]]), // signal lamp tripod
   ],
-  spawn: P([[350, 500], [560, 505], [250, 512], [700, 500]]),
+  spawn: P([[380, 505], [600, 510], [300, 520], [720, 500]]),
   approach: {
-    barrels: { x: 104, y: 386, facing: "W" },
-    nets: { x: 200, y: 382, facing: "N" },
-    signal_lamp: { x: 312, y: 388, facing: "N" },
-    door: { x: 470, y: 378, facing: "N" },
-    telegraph: { x: 590, y: 384, facing: "N" },
-    porthole: { x: 646, y: 386, facing: "N" },
-    tide_chart: { x: 770, y: 430, facing: "N" },
-    logbook: { x: 790, y: 470, facing: "NE" },
-    anchor: { x: 878, y: 480, facing: "N" },
-    crate: { x: 712, y: 428, facing: "N" },
-    tide_gears: { x: 540, y: 496, facing: "N" },
-    ropes: { x: 372, y: 480, facing: "N" },
-    sea_chest: { x: 168, y: 498, facing: "N" },
+    barrels: { x: 192, y: 394, facing: "W" },
+    nets: { x: 232, y: 384, facing: "N" },
+    signal_lamp: { x: 312, y: 394, facing: "N" },
+    door: { x: 462, y: 374, facing: "N" },
+    telegraph: { x: 624, y: 404, facing: "N" },
+    porthole: { x: 572, y: 400, facing: "N" },
+    tide_chart: { x: 762, y: 432, facing: "N" },
+    logbook: { x: 830, y: 472, facing: "NE" },
+    anchor: { x: 906, y: 478, facing: "N" },
+    crate: { x: 712, y: 430, facing: "N" },
+    tide_gears: { x: 540, y: 502, facing: "N" },
+    ropes: { x: 382, y: 478, facing: "N" },
+    sea_chest: { x: 168, y: 508, facing: "N" },
   },
-  depth: { yBack: 360, yFront: 540, hBack: 200, hFront: 290 },
+  depth: { yBack: 350, yFront: 540, hBack: 180, hFront: 262 },
 };
 
 export const FLOOR_PLANS: Record<RoomId, FloorPlan> = { study: STUDY_PLAN, lighthouse: LIGHTHOUSE_PLAN };

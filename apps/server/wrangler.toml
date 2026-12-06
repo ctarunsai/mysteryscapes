@@ -16,6 +16,13 @@ class_name = "ProfileDO"
 tag = "v1"
 new_sqlite_classes = ["RoomDO", "ProfileDO"]
 
+# Optional global rate limit for room creation (Workers Rate Limiting binding). The Worker also keeps a
+# per-isolate in-memory limit (6/min, 30/h per IP) so it is safe without this block.
+# [[ratelimits]]
+# name = "ROOM_CREATE_LIMITER"
+# namespace_id = "1001"
+# simple = { limit = 6, period = 60 }
+
 [vars]
 # Origins allowed to call the API / open WebSockets (prod Pages site, its preview deployments, local dev).
 # For `wrangler dev` with another origin, override in apps/server/.dev.vars (gitignored): ALLOWED_ORIGIN="*"
