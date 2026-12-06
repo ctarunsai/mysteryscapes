@@ -194,7 +194,10 @@ export function findPath(start: P2, goal: P2, g: Grid): P2[] {
     for (let q = 0; q < g.free.length; q++) {
       if (!g.free[q]) continue;
       const p = centre(q), d = (p.x - c.x) ** 2 + (p.z - c.z) ** 2;
-      if (d < bd) (bd = d), (best = q);
+      if (d < bd) {
+        bd = d;
+        best = q;
+      }
     }
     return best;
   };
@@ -237,7 +240,10 @@ export function findPath(start: P2, goal: P2, g: Grid): P2[] {
       if (ng < gs[nk]) {
         gs[nk] = ng;
         from[nk] = cur;
-        if (!inOpen[nk]) (open.push(nk), (inOpen[nk] = 1));
+        if (!inOpen[nk]) {
+          open.push(nk);
+          inOpen[nk] = 1;
+        }
       }
     }
   }
