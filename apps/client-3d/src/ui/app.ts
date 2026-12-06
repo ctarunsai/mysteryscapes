@@ -70,6 +70,7 @@ export class App {
     ads.onAdStart = () => document.body.classList.add("ad-playing");
     ads.onAdEnd = () => document.body.classList.remove("ad-playing");
     window.addEventListener("keydown", (e) => this.onGlobalKey(e));
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- getters on the debug hook need the instance
     const app = this;
     (window as unknown as { __ms3d: unknown }).__ms3d = {
       get view() {
@@ -87,6 +88,7 @@ export class App {
       closeCloseup: () => app.closeCloseup(),
       setQuality: (q: Quality) => app.setQuality(q),
       drop: () => app.conn?.dropForTest(),
+      abandon: () => app.send({ type: "abandon" }),
       adLog: ads.log,
       /** Debug: average luminance of a direct (no post) render, to detect black frames in headless runs. */
       probe: () => {

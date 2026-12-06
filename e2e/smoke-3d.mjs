@@ -15,7 +15,7 @@ const proc = spawn(process.execPath, [join(root, "apps/server/dist/server.mjs")]
 });
 process.on("exit", () => proc.kill());
 const base = `http://127.0.0.1:${port}`;
-for (let i = 0; i < 50; i++) { try { if ((await fetch(`${base}/api/health`)).ok) break; } catch {} await sleep(200); }
+for (let i = 0; i < 50; i++) { try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* booting */ } await sleep(200); }
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const pages = [];
 for (let i = 0; i < 2; i++) {
