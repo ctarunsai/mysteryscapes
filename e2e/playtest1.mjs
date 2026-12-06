@@ -83,8 +83,14 @@ async function guestOnHost(host, guestId) {
 }
 const shot = async (p, name) => {
   await sleep(is3d ? 1500 : 700);
-  await p.screenshot({ path: join(OUT, name), timeout: 60000 });
-  log("  📸", join(OUT, name));
+  // swiftshader on a shared CI runner can take > 60 s for one frame; a missing screenshot is not a game failure
+  try {
+    await p.screenshot({ path: join(OUT, name), timeout: 60000 });
+    log("  📸", join(OUT, name));
+  } catch (e) {
+    if (!is3d) throw e;
+    log("  (screenshot skipped)", e.message.split("\n")[0]);
+  }
 };
 const glinting = (p) => p.evaluate((d3) => (d3 ? window.__ms3d.world?.glinting : window.__mysteryscapes.glinting) ?? [], is3d);
 
@@ -125,7 +131,7 @@ try {
   check(cc && cc.found === 0 && cc.total >= 0, `${MODE}: view carries my own clue count (${cc?.found}/${cc?.total})`);
   const ccText = await host.textContent("[data-testid=clue-count]").catch(() => "");
   check(/Clues for you: 0 of \d+ found|No clues for you/.test(ccText ?? ""), `${MODE}: clue counter shown ("${(ccText ?? "").trim().slice(0, 60)}")`);
-  check(await host.isVisible("[data-testid=split-tip]"), `${MODE}: first-lock tip explains that clues are split between players`);
+  check(await host.waitForSelector("[data-testid=split-tip]", { state: "visible", timeout: 10000 }).then(() => true, () => false), `${MODE}: first-lock tip explains that clues are split between players`);
   check(hv.run.glint === undefined && typeof hv.run.glintAt === "number", `${MODE}: no glint at the start (glint due in ${Math.round((hv.run.glintAt - hv.serverNow) / 1000)} s)`);
   await shot(host, `${MODE}-01-split-tip-and-counter.png`);
   await host.click("[data-testid=split-tip-ok]").catch(() => {});
