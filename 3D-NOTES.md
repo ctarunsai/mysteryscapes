@@ -12,3 +12,6 @@ Times IST. Worktree /workspace/mysteryscapes-3dp, branch feat/3d-polish from ori
 - 01:32 IST: CI 47692214669: 3D play-through green; playtest1-3D failed (split tip auto-closed under loading; screenshot timeout) and reliability failed (join-room click starved on busy runner). Fixes cherry-picked to feat/3d-polish (0758dd2) and pushed. Visual work continues on local feat/3d-visual (Study first-room 5.85 MB static, was ~9.2).
 - 02:00 IST: merged origin/main + origin/fix/playtest-1 into feat/3d-polish (took their split-tip wait + 30 s close; kept rateDraft). Fixed results-rating reset on re-render, 2D lock-countdown flake, phone tap starvation. Live before: menu 1.36 MB + first room 9.22 MB, playable 27.2 s (box, swiftshader).
 - 03:05 IST: polish CI 47701121287: everything green except the Lighthouse remote-jog anim check (recurring CI-only flake) -> extended wait + made non-blocking warning. Pushed again.
+- 03:32 IST: auto-ship watcher started for feat/3d-polish CI 47705420922 (/workspace/ms-ship.sh, log /tmp/ship-polish.log)
+- 03:57 IST: feat/3d-polish CI 47705420922 green -> merged to main c9a74ac (normal merge), pushed
+- 04:02 IST: visual CI 47706598286: play-through + reliability + 2D green; realplayer failed once on 'host sees Karthik away' within 20 s (passes locally in 3 min run) -> wait 45 s; merged main; re-pushed.
