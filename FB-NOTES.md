@@ -1,0 +1,4 @@
+# Playtest-1 fix notes (Karthik feedback)
+- 22:50 IST worktree created from origin/main 80ac75e
+- feedback store: 5 entries total, all automated tests (latest 16:32 IST). Nothing from Karthik around 21:41 IST. wrangler tail is live-only so can't see past logs.
+- 22:57 probes vs LIVE: idle lobby websockets (no traffic) stayed open >5 min (no Cloudflare idle close); 2D guest page frozen 150 s via CDP: host still sees guest connected, 2 chars, resumes fine. So freeze alone doesn't evict on 2D.

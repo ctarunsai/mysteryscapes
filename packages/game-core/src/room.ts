@@ -17,7 +17,13 @@ import { CHAT_MODES, isSafeChatText, type ChatMode } from "./safechat";
 import type { EscapeInfo } from "./achievements";
 import { normalizeColors } from "./puzzles/colormix";
 
-export const RECONNECT_GRACE_MS = { lobby: 20_000, playing: 90_000, results: 60_000 } as const;
+/**
+ * How long a seat is kept for a player whose socket dropped (phone app switch, backgrounded/frozen tab,
+ * laptop sleep, flaky network). Generous on purpose: playtest 1 showed teammates vanishing for good after 90 s.
+ */
+export const RECONNECT_GRACE_MS = { lobby: 120_000, playing: 300_000, results: 180_000 } as const;
+/** A player's own clue spots start to glint this long after a lock appears (sooner once a hint was taken). */
+export const GLINT_DELAY_MS = 75_000;
 const CHAT_LIMIT = { count: 6, windowMs: 5_000 };
 const SUBMIT_COOLDOWN_MS = 800;
 
@@ -42,6 +48,8 @@ export interface PlayerState {
   chatTimes: number[];
   lastSubmitAt: number;
   lastPingAt: number;
+  /** Playtest 1: the tab/app is hidden or frozen (client-reported). Shown to teammates as "away", never removed for it. */
+  away?: boolean;
   /** 3D client presence (optional so snapshots from older builds still restore). */
   pose3d?: Pose | null;
   lastPose3dAt?: number;
@@ -62,6 +70,8 @@ export interface RunProgress {
   adHintsUsed: number;
   revealed: Record<string, string[]>; // puzzleId -> hint texts
   searched: Record<string, string[]>; // objectId -> player ids (current puzzle)
+  /** Playtest 1 (optional for old snapshots): when the current lock appeared (drives the clue glint). */
+  puzzleStartedAt?: number;
   /** v2 (optional for old snapshots): wrong codes per puzzle, lockout end per puzzle, Daily Case key. */
   strikes?: Record<string, number>;
   lockUntil?: Record<string, number>;
@@ -189,7 +199,19 @@ export function addPlayer(
   _now: number,
 ): Reply {
   if (s.banned?.includes(p.profileId)) return fail("The host removed you from this room");
-  if (s.phase !== "lobby") return fail("A run is already in progress in this room");
+  if (s.phase !== "lobby") {
+    // Playtest 1: someone whose seat expired (e.g. phone was in the background too long) can take it back.
+    const old = s.players.find((x) => x.left && x.profileId === p.profileId);
+    if (!old || activePlayers(s).length >= MAX_PLAYERS) return fail("A run is already in progress in this room");
+    old.id = p.id;
+    old.token = p.token;
+    old.left = false;
+    old.connected = true;
+    old.disconnectedAt = null;
+    old.away = false;
+    old.inspecting = null;
+    return ok([{ to: "all", event: { e: "info", text: `${old.customization.name} is back` } }]);
+  }
   if (activePlayers(s).length >= MAX_PLAYERS) return fail("Room is full (max 4 players)");
   if (s.players.some((x) => x.id === p.id)) return fail("Already in room");
   const used = new Set(s.players.map((x) => x.role));
@@ -221,6 +243,7 @@ export function setConnected(s: RoomState, playerId: string, connected: boolean,
   if (!p) return fail("Unknown player");
   p.connected = connected;
   p.disconnectedAt = connected ? null : now;
+  if (connected) p.away = false;
   if (!connected) p.inspecting = null;
   const text = connected ? `${p.customization.name} is back` : `${p.customization.name} lost connection…`;
   return ok([{ to: "all", event: { e: "info", text } }]);
@@ -392,6 +415,13 @@ export function handleMessage(s: RoomState, playerId: string, msg: ClientMessage
       me.anim = id ? "inspect" : "idle";
       return ok([{ to: "all", event: { e: "inspecting", playerId: me.id, objectId: id } }]);
     }
+    case "presence": {
+      const away = msg.away === true;
+      if ((me.away ?? false) === away) return ok([], [], false);
+      me.away = away;
+      if (away) me.inspecting = null;
+      return ok();
+    }
     case "inspect":
       return inspect(s, me, msg.objectId);
     case "submit":
@@ -539,6 +569,7 @@ function startRun(s: RoomState, playerId: string, ctx: Ctx): Reply {
     puzzleIndex: 0,
     solved: [],
     startedAt: ctx.now,
+    puzzleStartedAt: ctx.now,
     wrongGuesses: 0,
     hintsUsed: 0,
     hintTokens: START_HINT_TOKENS,
@@ -620,6 +651,7 @@ function submit(s: RoomState, me: PlayerState, puzzleId: string, answer: string,
   if (pr.puzzleIndex + 1 < pr.run.puzzles.length) {
     pr.puzzleIndex++;
     pr.searched = {};
+    pr.puzzleStartedAt = ctx.now;
     events.push({ to: "all", event: { e: "advance", puzzleIndex: pr.puzzleIndex } });
     events.push({ to: "all", event: { e: "info", text: "Something clicks open. New clues are hidden around the room!" } });
     return ok(events);

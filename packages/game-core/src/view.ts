@@ -1,5 +1,5 @@
 import type { ClientView, ViewClue, Wallet } from "./protocol";
-import type { RoomState } from "./room";
+import { GLINT_DELAY_MS, type RoomState } from "./room";
 import { getRoom } from "./content/rooms";
 import { MAX_AD_HINTS, WRONG_GUESS_PENALTY_SECONDS } from "./scoring";
 import { dailyKey, dailyRoomId } from "./daily";
@@ -49,6 +49,7 @@ export function toClientView(s: RoomState, playerId: string, wallet: Wallet | nu
       anim: p.anim ?? "idle",
       pose3d: p.pose3d ? { ...p.pose3d } : null,
       inspecting: p.inspecting ?? null,
+      away: !p.left && (!p.connected || p.away === true),
     })),
     run:
       pr && s.phase === "playing"
@@ -69,6 +70,7 @@ export function toClientView(s: RoomState, playerId: string, wallet: Wallet | nu
             adHintsLeft: MAX_AD_HINTS - pr.adHintsUsed,
             hints: current ? [...(pr.revealed[current.pub.id] ?? [])] : [],
             searched: Object.entries(pr.searched).map(([objectId, by]) => ({ objectId, by: [...by] })),
+            ...myClueInfo(s, playerId, now),
             ...(current && (pr.lockUntil?.[current.pub.id] ?? 0) > now ? { lockedUntil: pr.lockUntil![current.pub.id] } : {}),
             ...(current ? { strikes: pr.strikes?.[current.pub.id] ?? 0 } : {}),
             ...(pr.dailyKey ? { daily: { key: pr.dailyKey } } : {}),
@@ -102,4 +104,21 @@ export function toClientView(s: RoomState, playerId: string, wallet: Wallet | nu
     serverNow: now,
     daily: { key: dailyKey(now), roomId: dailyRoomId(dailyKey(now)) },
   };
+}
+
+/** Playtest 1: the player's own clue progress for the current lock, and (after a delay) where their unfound clues are. */
+function myClueInfo(s: RoomState, playerId: string, now: number): { myClueCount?: { found: number; total: number }; glintAt?: number; glint?: string[] } {
+  const pr = s.progress;
+  const me = s.players.find((p) => p.id === playerId);
+  const cur = pr ? pr.run.puzzles[pr.puzzleIndex] : null;
+  if (!pr || !me || !cur) return {};
+  const mine = cur.fragments.filter((f) => f.holder === me.slot);
+  const unfound = mine.filter((f) => !me.discovered.includes(f.id));
+  const out: { myClueCount: { found: number; total: number }; glintAt?: number; glint?: string[] } = { myClueCount: { found: mine.length - unfound.length, total: mine.length } };
+  if (!unfound.length) return out;
+  const hinted = (pr.revealed[cur.pub.id]?.length ?? 0) > 0;
+  const glintAt = hinted ? Math.min(now, (pr.puzzleStartedAt ?? pr.startedAt) + GLINT_DELAY_MS) : (pr.puzzleStartedAt ?? pr.startedAt) + GLINT_DELAY_MS;
+  out.glintAt = glintAt;
+  if (now >= glintAt) out.glint = [...new Set(unfound.map((f) => f.objectId))];
+  return out;
 }

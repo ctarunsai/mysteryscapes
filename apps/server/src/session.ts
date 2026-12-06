@@ -21,6 +21,10 @@ export function walletOf(p: Profile): Wallet {
   };
 }
 
+/** Playtest 1: plain-text keep-alive frames (not JSON). */
+export const HEARTBEAT = "hb";
+export const HEARTBEAT_ACK = "hb-ack";
+
 export interface Conn {
   send(data: string): void;
   close(code?: number, reason?: string): void;
@@ -116,6 +120,14 @@ export class RoomSession {
   private connOf(playerId: string): Conn | undefined {
     for (const [c, pid] of this.conns) if (pid === playerId) return c;
     return undefined;
+  }
+
+  private sendRaw(conn: Conn, data: string): void {
+    try {
+      conn.send(data);
+    } catch {
+      /* socket already gone */
+    }
   }
 
   private sendTo(conn: Conn | undefined, msg: ServerMessage): void {
@@ -220,6 +232,8 @@ export class RoomSession {
     if (!this.conns.has(conn)) return;
     this.lastActivity = this.deps.now();
     if (raw.length > MAX_MESSAGE_BYTES) return this.error(conn, "too_big", "Message too large");
+    // Playtest 1: app-level heartbeat (Cloudflare answers it via setWebSocketAutoResponse without waking the DO).
+    if (raw === HEARTBEAT) return this.sendRaw(conn, HEARTBEAT_ACK);
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw);
@@ -297,6 +311,11 @@ export class RoomSession {
     if (msg.type === "tutorial_done") {
       const prof = await this.deps.store.setTutorialDone(me.profileId);
       this.wallets.set(me.profileId, walletOf(prof));
+      this.sendTo(conn, { type: "state", view: toClientView(this.state, pid, this.walletFor(pid), now) });
+      return;
+    }
+    if (msg.type === "sync") {
+      // Playtest 1: returning to the tab, or the clue glint is due: resend this player's own view.
       this.sendTo(conn, { type: "state", view: toClientView(this.state, pid, this.walletFor(pid), now) });
       return;
     }
