@@ -157,13 +157,14 @@ async function playRoom2d(pages, roomId, tag) {
         await sleep(400);
       }
     }
-    if (!lockoutState.done && pub.input.type === "digits") {
+    if (!lockoutState.done && (pub.input.type === "digits" || pub.input.type === "word")) {
       // R9: wrong codes up to 3 jam the lock for everyone (escalating lockout); runs on the first digit lock of the session
       lockoutState.done = true;
-      const wrong = (answer === "0000" ? "1111" : "0000").slice(0, pub.input.length);
-      for (let k = i === 0 ? 1 : 0; k < 3; k++) {
+      const isDigits = pub.input.type === "digits";
+      const wrong = isDigits ? (answer === "0000" ? "1111" : "0000").slice(0, pub.input.length) : (/^z+$/i.test(answer) ? "q" : "z").repeat(answer.length);
+      for (let k = i === 0 && isDigits ? 1 : 0; k < 3; k++) {
         await sleep(1000);
-        await solver.fill("[data-testid=answer-digits]", wrong);
+        await solver.fill(`[data-testid=answer-${isDigits ? "digits" : "word"}]`, wrong);
         await solver.click("[data-testid=submit-answer]");
       }
       const jammed = await solver.waitForSelector("[data-testid=lockout]", { timeout: 5000 }).then(() => true, () => false);
