@@ -236,6 +236,9 @@ export function enhanceRoom(room: BuiltRoom, quality: Quality, seed: number): (t
     m.position.z = s.z;
     scene.add(m);
   }
+  // low = weak phones / software GL: only the contact shadows (they replace the shadow maps low turns off);
+  // the wall AO strips and dust are extra transparent overdraw that costs frames there
+  if (quality === "low") return () => {};
   scene.add(wallAO(room.shell ?? room.bounds, room.ceiling));
   const dust = dustMotes(room.bounds, room.ceiling, dustCount(quality), seed);
   scene.add(dust);
