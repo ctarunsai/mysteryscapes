@@ -83,7 +83,18 @@ async function waitPrompt(p, id, timeout = 20000) {
 const [host, guest] = [await newPage(0), await newPage(1)];
 const t0 = Date.now();
 await host.goto(`${base}/?quality=${Q}&adms=300`);
-await host.fill("[data-testid=name-input]", "Asha");
+check((await host.textContent("[data-testid=creators]")) === "Created by Shivani, Karteek & Tarun", "menu shows the creator credit");
+await host.click("[data-testid=open-credits]");
+await host.waitForSelector("[data-testid=credits] table.lic tr");
+check((await host.$$("[data-testid=credits] table.lic tr")).length >= 4, "Credits panel lists asset licences from ASSETS.md");
+await shot(host, "00-menu-credits.png");
+await host.click("[data-testid=credits-close]");
+await host.click("[data-testid=open-feedback]");
+await host.fill("[data-testid=feedback-text]", "E2E: lovely study!");
+await host.click("[data-testid=feedback-send]");
+await host.waitForSelector(".toast:has-text('Thank')", { timeout: 10000 });
+check(true, "Send feedback shows a thank-you toast");
+
 await host.press("[data-testid=name-input]", "Tab");
 await host.click("[data-testid=opt-color-sun]").catch(() => {});
 await host.click("[data-testid=create-room]");
@@ -234,7 +245,12 @@ async function playRoom(roomId, label) {
   check(r.escaped, `${label}: escaped (${r.stars}★, ${r.coins} coins)`);
   const share = await host.textContent("[data-testid=share-text]").catch(() => "");
   check(/^Mysteryscapes: .+⭐/.test(share ?? ""), `${label}: results offer a spoiler-free share card (A2)`);
+  check(/Created by Shivani, Karteek & Tarun/.test((await host.textContent("[data-testid=creators-results]")) ?? ""), `${label}: results show the creator credit`);
+  await host.click("[data-testid=rate-4]");
+  await host.fill("[data-testid=rate-note]", "fun");
   await shot(host, `07-${roomId}-results.png`);
+  await host.click("[data-testid=rate-send]");
+  check(await host.isVisible("text=Thanks for rating this case!"), `${label}: quick star rating sent`);
 }
 
 await playRoom("study", "Study");
