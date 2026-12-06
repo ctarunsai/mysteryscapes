@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deduceAnswer, getRoom, WORLD } from "../packages/game-core/src/index.ts";
+import { LAYOUTS } from "../apps/client/src/game/layouts.ts";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export let SHOTS = process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots");
@@ -56,15 +57,44 @@ export const shot = async (page, name) => {
   log("  📸", path);
 };
 
-/** Click a room object on the Phaser canvas by its world coordinates (proves canvas input works). */
+/** Click a room object on the Phaser canvas at the centre of its hotspot outline (walks there and opens it; Shift = point). */
 export async function clickCanvasObject(page, roomId, objectId, opts = {}) {
-  const o = getRoom(roomId).objects.find((x) => x.id === objectId);
+  const poly = LAYOUTS[roomId].hotspots[objectId];
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
   const box = await page.locator("[data-testid=stage] canvas").boundingBox();
   const s = box.width / WORLD.width;
-  await page.mouse.click(box.x + o.x * s, box.y + o.y * s, opts);
+  await page.mouse.click(box.x + ((Math.min(...xs) + Math.max(...xs)) / 2) * s, box.y + ((Math.min(...ys) + Math.max(...ys)) / 2) * s, opts);
 }
 
+/** Wait until the close-up for objectId is open and its search (if any) has resolved. */
+export async function waitCloseup(page, objectId, timeout = 60000) {
+  await page.waitForSelector(`[data-testid=closeup][data-object=${objectId}]`, { timeout });
+  await page.waitForFunction(() => !document.querySelector(".cu-searching"), null, { timeout: 8000 });
+}
+
+export async function closeCloseup(page) {
+  if (!(await page.locator("[data-testid=closeup]").count())) return;
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("[data-testid=closeup]", { state: "detached", timeout: 5000 });
+}
+
+/** Search an object the way a player does: walk to it (search list), lean in (close-up), step back (Esc). */
+export async function searchSpot(page, roomId, objectId, viaCanvas = false) {
+  await closeCloseup(page);
+  if (viaCanvas) await clickCanvasObject(page, roomId, objectId);
+  else await page.$eval(`[data-testid=search-${objectId}]`, (el) => el.click());
+  await waitCloseup(page, objectId);
+  await closeCloseup(page);
+}
+
+/** Enter an answer on the device's close-up (walks to the lock first). */
 export async function enterAnswer(page, pub, answer) {
+  if (!(await page.locator(`[data-testid=closeup][data-object=${pub.objectId}]`).count())) {
+    await closeCloseup(page);
+    await page.click("[data-testid=goto-device]");
+    await waitCloseup(page, pub.objectId);
+  }
   const t = pub.input.type;
   if (t === "digits") await page.fill("[data-testid=answer-digits]", answer);
   else if (t === "word") {
@@ -80,11 +110,7 @@ export async function enterAnswer(page, pub, answer) {
 }
 
 export async function searchAll(page, roomId, useCanvasFor = null) {
-  for (const o of getRoom(roomId).objects.filter((x) => x.kind === "hiding")) {
-    if (o.id === useCanvasFor) await clickCanvasObject(page, roomId, o.id);
-    else await page.click(`[data-testid=search-${o.id}]`);
-    await sleep(60);
-  }
+  for (const o of getRoom(roomId).objects.filter((x) => x.kind === "hiding")) await searchSpot(page, roomId, o.id, o.id === useCanvasFor);
 }
 
 export async function collectFacts(pages) {
@@ -103,15 +129,19 @@ export async function assertNoInterstitial(pages, when) {
   for (const p of pages) if ((await p.locator("[data-testid=ad-overlay-interstitial]").count()) > 0) check(false, `no interstitial during ${when}`);
 }
 
+let lockoutDone = false;
 export async function playRoom(pages, roomId, label, extras = {}, onAnswer = null) {
   const [host] = pages;
   for (const p of pages) await waitView(p, (v) => v.phase === "playing" && v.run?.roomId === roomId, `${label} playing`);
   check(true, `${label}: all ${pages.length} players are in the shared room (${roomId})`);
+  // first-run coach marks are non-blocking, but tests click the canvas: put them away
+  await sleep(500);
+  for (const p of pages) if (await p.locator("[data-testid=coach]:visible").count()) await p.click("[data-testid=coach-skip]").catch(() => {});
   for (let i = 0; i < 3; i++) {
     const v0 = await waitView(host, (v) => v.run?.puzzleIndex === i, `puzzle ${i}`);
     const pub = v0.run.current;
     log(`${label} lock ${i + 1}/3: ${pub.kind} (“${pub.title}”)`);
-    for (const [idx, p] of pages.entries()) await searchAll(p, roomId, idx === 1 && i === 0 ? getRoom(roomId).objects.find((o) => o.kind === "hiding").id : null);
+    await Promise.all(pages.map((p, idx) => searchAll(p, roomId, idx === 1 && i === 0 ? getRoom(roomId).objects.find((o) => o.kind === "hiding").id : null)));
     for (const p of pages) await waitView(p, (v) => v.run.searched.filter((s) => s.by.length === pages.length).length === getRoom(roomId).objects.filter((o) => o.kind === "hiding").length, "all searched");
     await sleep(200);
     // Private clues differ per player (each sees only their own)
@@ -133,8 +163,26 @@ export async function playRoom(pages, roomId, label, extras = {}, onAnswer = nul
     await assertNoInterstitial(pages, `${label} lock ${i + 1}`);
     if (onAnswer) onAnswer(pub, answer, Date.now());
     const submitter = pages[i % pages.length];
+    if (process.env.E2E_LOCKOUT && !lockoutDone && pub.input.type === "digits") {
+      lockoutDone = true;
+      // 3 wrong codes on a digit lock jam it for the whole team (escalating lockout, protocol v2)
+      const wrong = (answer[0] === "0" ? "1" : "0").repeat(pub.input.length);
+      for (let k = 0; k < 3; k++) {
+        await enterAnswer(submitter, pub, wrong);
+        await sleep(1000);
+      }
+      const jammed = await submitter.waitForSelector("[data-testid=lockout]", { timeout: 6000 }).then(() => true, () => false);
+      const disabled = jammed && (await submitter.$eval("[data-testid=submit-answer]", (b) => b.disabled));
+      const other = await view(pages[(i + 1) % pages.length]);
+      check(jammed && disabled && !!other.run.lockedUntil, `${label}: 3 wrong codes jam the ${pub.objectId} for everyone (countdown, submit disabled)`);
+      await shot(submitter, `${label.replace(/\W+/g, "-")}-lockout.png`);
+      await waitView(host, (v) => !v.run.lockedUntil || v.run.lockedUntil < v.serverNow, "lock released", 15000).catch(() => {});
+      await sleep(5500);
+    }
     await enterAnswer(submitter, pub, answer);
     if (i < 2) await waitView(host, (v) => v.run?.puzzleIndex === i + 1, "advance");
+    await sleep(1600);
+    if (i < 2) await closeCloseup(submitter);
   }
   for (const p of pages) await waitView(p, (v) => v.phase === "results", `${label} results`);
   const v = await view(host);

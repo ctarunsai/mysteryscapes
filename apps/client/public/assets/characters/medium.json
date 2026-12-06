@@ -1,0 +1,34 @@
+{
+ "frameWidth": 288,
+ "frameHeight": 393,
+ "originX": 0.5,
+ "originY": 0.9593,
+ "heightPx": 364,
+ "dirs": [
+  "S",
+  "SW",
+  "W",
+  "NW",
+  "N",
+  "NE",
+  "E",
+  "SE"
+ ],
+ "anims": {
+  "walk": {
+   "frames": 12,
+   "sheet": "medium_walk.webp",
+   "tint": "medium_walk_tint.webp"
+  },
+  "idle": {
+   "frames": 4,
+   "sheet": "medium_idle.webp",
+   "tint": "medium_idle_tint.webp"
+  },
+  "inspect": {
+   "frames": 5,
+   "sheet": "medium_inspect.webp",
+   "tint": "medium_inspect_tint.webp"
+  }
+ }
+}

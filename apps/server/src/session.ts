@@ -111,6 +111,17 @@ export class RoomSession {
     return p ? (this.wallets.get(p.profileId) ?? null) : null;
   }
 
+  private async ensureWallets(): Promise<void> {
+    for (const p of this.state.players) {
+      if (this.wallets.has(p.profileId)) continue;
+      try {
+        await this.loadWallet(p.profileId);
+      } catch (e) {
+        this.deps.log?.("wallet load failed", String(e));
+      }
+    }
+  }
+
   private async loadWallet(profileId: string): Promise<Wallet> {
     const prof = await this.deps.store.get(profileId);
     const w = { coins: prof.coins, unlocked: prof.unlocked };
@@ -213,12 +224,16 @@ export class RoomSession {
       this.conns.set(conn, p.id);
       conn.bind?.(p.id);
       await this.loadWallet(p.profileId);
+      await this.ensureWallets();
       this.sendTo(conn, { type: "welcome", playerId: p.id, token: p.token, roomCode: this.code, protocol: PROTOCOL_VERSION });
       return this.apply(conn, setConnected(this.state, p.id, true, now));
     }
 
     if (!pid) return this.error(conn, "not_joined", "Join the room first");
     const me = this.state.players.find((p) => p.id === pid)!;
+    // After a Durable Object wakes from hibernation the in-memory wallet cache is empty: refill it
+    // for everyone seated so state views never go out with wallet: null (UI would show 0 coins).
+    await this.ensureWallets();
 
     if (msg.type === "set_customization") {
       const w = this.wallets.get(me.profileId) ?? (await this.loadWallet(me.profileId));
