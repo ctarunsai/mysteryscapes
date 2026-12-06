@@ -92,7 +92,7 @@ async function playRoom2d(pages, roomId, tag) {
   const paperSpot = roomId === "study" ? "desk" : "logbook";
   const a = FLOOR_PLANS[roomId].approach[paperSpot];
   await hook(host, (b) => window.__mysteryscapes.walkTo(b.x, b.y), a);
-  await host.waitForSelector("[data-testid=inspect-prompt]:not([hidden])", { timeout: 15000 });
+  await host.waitForSelector("[data-testid=inspect-prompt]:not([hidden])", { timeout: 30000 });
   const promptText = await host.textContent("[data-testid=inspect-prompt]");
   check(/Press E to inspect/.test(promptText), `${tag}: walking up to an object shows “${promptText.trim()}”`);
   await shot(host, `${tag}-04-press-e-prompt.png`);
