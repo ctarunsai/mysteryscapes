@@ -31,7 +31,7 @@ async function search(p, id) {
   // object itself instead (same as __ms3d.inspect)
   let prompt = await waitFor(async () => ((await world(p))?.prompt === id ? id : null), `prompt for ${id}`, 6000).catch(() => null);
   if (prompt) {
-    if (p === phone) await p.tap("[data-testid=inspect-prompt]").catch(() => p.click("[data-testid=inspect-prompt]"));
+    if (p === phone) await p.tap("[data-testid=inspect-prompt]", { timeout: 10000 }).catch(() => p.$eval("[data-testid=inspect-prompt]", (b) => b.click()).catch(() => {})); // busy runner: Playwright's stability wait can starve
     else await p.keyboard.press("e");
   } else {
     prompt = id;

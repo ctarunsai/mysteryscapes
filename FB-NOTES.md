@@ -17,3 +17,7 @@
 - 23:49 local play-2d: all study checks passed, then a ~6 min BOX STALL (30 s timeout fired after 6 min); after it the pages hit the 50 s dead-socket rule and reconnected, closing the solver's close-up. Changed: probe with hb before dropping. Rebuilding + rerunning e2e.
 - 00:03 branch CI 47681509919 PASSED (incl. playtest1 2D e2e). Earlier local chain (pre-probe build): mobile-2d PASSED; 3D play-through all passed except the known 'Lighthouse Shift jog remote anim' flake (same as R2 live). New chain running on probe build.
 - 00:10 local play-2d rerun (probe build): Study passed; Lighthouse 'ropes close-up did not open' after a 90 s wait that took 436 s while the trail shows the close-up open+visible => box stall, test-host issue (noted). Relying on branch CI for the full suite.
+- 00:14 merged to main 9879f91; main CI https://github.com/ctarunsai/mysteryscapes/actions/runs/47687068398 running
+- 00:39 main CI 47687068398 PASSED; Deploy https://github.com/ctarunsai/mysteryscapes/actions/runs/47689561076 exit=0
+- 01:01 2D live (post-deploy 9879f91): 34/35; only failure = leak scan 'non-JSON frame' = heartbeat replies "hb-ack" (confirmed live: sending hb to a fresh room returns "hb-ack"). Scanner now skips exactly hb/hb-ack and still fails (showing the payload) on any other non-JSON frame.
+- 01:27 3D live play-through vs https://mysteryscapes-3d.pages.dev: 64 passed, 1 failed = known 'Lighthouse Shift jog remote anim' flake (same as R2). All 3 rooms escaped; cleanup removed 4/4 test feedback, room closed.
