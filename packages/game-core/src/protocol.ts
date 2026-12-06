@@ -138,8 +138,7 @@ export type GameEvent =
   | { e: "info"; text: string }
   | { e: "purchase"; ok: boolean; itemId: string; error?: string }
   | { e: "bonus"; coins: number }
-  | { e: "pose3d"; playerId: string; pose: Pose; t: number }
-  | { e: "inspecting"; playerId: string; objectId: string | null };
+  | { e: "pose3d"; playerId: string; pose: Pose; t: number };
 
 /** Server -> client */
 export type ServerMessage =

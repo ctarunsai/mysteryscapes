@@ -177,7 +177,7 @@ export class App {
 
   private onEvent(e: GameEvent): void {
     switch (e.e) {
-      case "pose":
+      case "pose3d":
         this.world?.onRemotePose(e.playerId, e.pose);
         return;
       case "inspecting":
@@ -616,7 +616,7 @@ export class App {
     const bar = loading.querySelector<HTMLElement>(".bar span")!;
     this.assets!.onProgress = (d, t) => (bar.style.width = `${Math.round((d / Math.max(1, t)) * 100)}%`);
     const world = new World(engine, this.assets!, overlay, {
-      sendPose: (p) => this.conn?.send({ type: "pose", x: p.x, z: p.z, ry: p.ry, anim: p.anim }),
+      sendPose: (p) => this.conn?.send({ type: "pose3d", x: p.x, z: p.z, ry: p.ry, anim: p.anim }),
       onPrompt: (it) => {
         (prompt as HTMLElement & { it?: Interactable | null }).it = it;
         prompt.classList.toggle("hidden", !it);
@@ -802,7 +802,7 @@ export class App {
     this.closeup = { it, found: it.kind === "hiding" ? null : [], sig: "" };
     this.world.enterCloseup(it.id);
     this.world.enabled = false;
-    this.send({ type: "set_inspecting", objectId: it.id });
+    this.send({ type: "inspecting", objectId: it.id });
     if (it.kind === "hiding") this.send({ type: "inspect", objectId: it.id });
     this.play.closeupLayer?.classList.add("open");
     this.refreshCloseup(true);
@@ -820,7 +820,7 @@ export class App {
     this.closeup = null;
     this.world?.exitCloseup();
     if (this.world) this.world.enabled = true;
-    this.send({ type: "set_inspecting", objectId: null });
+    this.send({ type: "inspecting", objectId: null });
     this.play.closeupLayer?.classList.remove("open");
     this.play.closeupLayer?.replaceChildren();
   }

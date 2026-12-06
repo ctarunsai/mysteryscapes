@@ -85,9 +85,9 @@ export class World {
     this.engine.applyQuality(this.engine.quality);
     const meIdx = Math.max(0, view.players.findIndex((p) => p.id === view.you));
     const mine = view.players[meIdx];
-    const start = mine?.pose ? new THREE.Vector3(mine.pose.x, 0, mine.pose.z) : room.spawn[meIdx % room.spawn.length].clone();
+    const start = mine?.pose3d ? new THREE.Vector3(mine.pose3d.x, 0, mine.pose3d.z) : room.spawn[meIdx % room.spawn.length].clone();
     this.pos.copy(start);
-    this.yaw = mine?.pose?.ry ?? Math.PI; // face into the room (north)
+    this.yaw = mine?.pose3d?.ry ?? Math.PI; // face into the room (north)
     this.camYaw = 0;
     this.camTarget.copy(this.lookPoint());
     this.camPos.copy(this.desiredCam());
@@ -141,7 +141,7 @@ export class World {
       } else {
         const buf = new PoseBuffer();
         const spawn = this.room.spawn[i % this.room.spawn.length];
-        buf.push(p.pose ?? { x: spawn.x, z: spawn.z, ry: Math.PI, anim: "idle" });
+        buf.push(p.pose3d ?? { x: spawn.x, z: spawn.z, ry: Math.PI, anim: "idle" });
         this.remotes.set(p.id, { ch, buf });
         ch.setInspecting(this.labelFor(p.inspecting ?? null));
         ch.root.visible = p.connected;
