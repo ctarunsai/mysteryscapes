@@ -277,7 +277,8 @@ export class App {
         this.lockUntil = Date.now() + lock * 1000;
         this.refreshCloseup(true);
       }
-      this.toast(m.message, "warn");
+      // join problems get the friendlier banner below instead of a toast
+      if (!(m.code === "join_failed" && /in progress|full/i.test(m.message))) this.toast(m.message, "warn");
       if (m.code === "join_failed") {
         const code = this.conn?.roomCode ?? "";
         Connection.clearSeat();

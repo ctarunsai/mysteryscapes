@@ -159,13 +159,31 @@ async function playRoom(roomId, label) {
     await sleep(250);
   }
   // round 2 jog: Shift + W runs (the teammate sees the run animation)
+  // Flake fix (Lighthouse): the round cellar is small, so after walking forward the guest can be pressed against a
+  // wall and stop (anim idle) before the run pose reaches the host. Keep running by turning to a new direction when
+  // stuck, and give the pose relay over the internet a few seconds instead of 1.8 s.
   await guest.keyboard.down("Shift");
   let jogSeen = null;
   let jogLocal = null;
-  for (let i = 0; i < 12 && jogSeen !== "run"; i++) {
+  const dirs = ["w", "a", "s", "d"];
+  let held = "w";
+  let lastPos = (await world(guest)).pos;
+  for (let i = 0; i < 40 && jogSeen !== "run"; i++) {
     await sleep(150);
-    jogLocal = (await world(guest)).anim;
+    const gw = await world(guest);
+    jogLocal = gw.anim;
     jogSeen = (await world(host)).remotes[0]?.anim;
+    const stuck = Math.hypot(gw.pos.x - lastPos.x, gw.pos.z - lastPos.z) < 0.02;
+    lastPos = gw.pos;
+    if (stuck && jogSeen !== "run") {
+      await guest.keyboard.up(held);
+      held = dirs[(dirs.indexOf(held) + 1) % dirs.length];
+      await guest.keyboard.down(held);
+    }
+  }
+  if (held !== "w") {
+    await guest.keyboard.up(held);
+    await guest.keyboard.down("w");
   }
   await guest.keyboard.up("Shift");
   check(jogSeen === "run", `${label}: Shift jogs and the teammate sees the run animation (local ${jogLocal}, remote ${jogSeen})`);

@@ -32,9 +32,9 @@ export async function roomInfo(code: string): Promise<RoomInfo> {
   if (!r.ok) return { exists: false };
   try {
     const j = (await r.json()) as RoomInfo;
-    return { exists: true, phase: j.phase, players: j.players };
+    return j.exists === false ? { exists: false } : { exists: true, phase: j.phase, players: j.players };
   } catch {
-    return { exists: true };
+    return { exists: false }; // not a room endpoint answer (e.g. a code with letters rooms never use)
   }
 }
 
