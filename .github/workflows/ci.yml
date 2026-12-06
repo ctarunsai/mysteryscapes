@@ -1,29 +1,87 @@
 name: CI
+
 on:
   push:
-    branches: [main, master]
+    branches: ["**"]
   pull_request:
-    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build-and-test:
+  checks:
+    name: Lint, typecheck, test, build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: lts/*
           cache: npm
-      - run: npm ci
-      - run: npm run build -w packages/game-core
+
+      - name: Install (from package-lock.json)
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
       - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit + integration tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  e2e:
+    name: Multiplayer play-through (Playwright)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install (from package-lock.json)
+        run: npm ci
+
+      - name: Check for e2e script
+        id: e2e
         run: |
-          npx tsc --noEmit -p packages/game-core/tsconfig.json
-          npx tsc --noEmit -p packages/client/tsconfig.json
-          npx tsc --noEmit -p packages/server/tsconfig.json
-      - name: Unit tests (game-core)
-        run: npm test -w packages/game-core
-      - name: Integration tests (server)
-        run: npm test -w packages/server
-      - name: Build client
-        run: npm run build -w packages/client
+          if [ -f e2e/play-through.mjs ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; echo "::notice::e2e/play-through.mjs not found yet; skipping play-through"; fi
+
+      - name: Install Chromium for Playwright
+        if: steps.e2e.outputs.present == 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Build
+        if: steps.e2e.outputs.present == 'true'
+        run: npm run build
+
+      - name: Play-through (npm run test:e2e)
+        if: steps.e2e.outputs.present == 'true'
+        run: npm run test:e2e
+
+      - name: Upload screenshots / artifacts
+        if: always() && steps.e2e.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: |
+            e2e/screenshots/
+            e2e/artifacts/
+            screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
