@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { MemoryProfileStore, type Profile, type RunRecord } from "@mysteryscapes/game-core";
+import { MemoryProfileStore, type FeedbackEntry, type Profile, type RunRecord } from "@mysteryscapes/game-core";
+import { MemoryFeedbackStore } from "../feedback";
 
 /** Local persistence for dev: profiles in a JSON file, run records appended as JSON lines. Swap for Supabase later. */
 export class JsonFileProfileStore extends MemoryProfileStore {
@@ -35,5 +36,27 @@ export class JsonFileProfileStore extends MemoryProfileStore {
   override async recordRun(record: RunRecord) {
     await super.recordRun(record);
     appendFileSync(this.runsFile, JSON.stringify(record) + "\n");
+  }
+}
+
+/** Dev mirror of the Worker's FeedbackDO: feedback appended as JSON lines (data/feedback.jsonl), kept in memory for GET. */
+export class JsonlFeedbackStore extends MemoryFeedbackStore {
+  private fbFile: string;
+  constructor(dir: string) {
+    super();
+    mkdirSync(dir, { recursive: true });
+    this.fbFile = join(dir, "feedback.jsonl");
+    if (existsSync(this.fbFile))
+      for (const line of readFileSync(this.fbFile, "utf8").split("\n"))
+        if (line.trim())
+          try {
+            this.items.push(JSON.parse(line) as FeedbackEntry);
+          } catch {
+            /* skip a torn line */
+          }
+  }
+  override async add(e: FeedbackEntry): Promise<void> {
+    await super.add(e);
+    appendFileSync(this.fbFile, JSON.stringify(e) + "\n");
   }
 }
