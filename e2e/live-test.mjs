@@ -127,6 +127,7 @@ const stat = (a) => {
   return { min: s[0], median: s[Math.floor(s.length / 2)], p95: s[Math.min(s.length - 1, Math.floor(s.length * 0.95))], max: s[s.length - 1] };
 };
 
+const HEARTBEAT_FRAMES = new Set(["hb", "hb-ack"]);
 const FORBIDDEN_KEYS = new Set(["seed", "answer", "answers", "holder", "holders", "profileId", "secret"]);
 function scanFrames(p) {
   const problems = [];
@@ -146,11 +147,13 @@ function scanFrames(p) {
     return acc;
   };
   for (const f of p.frames) {
+    // Playtest 1 keep-alive: the server (Cloudflare auto-response) answers the client's plain-text "hb" with "hb-ack".
+    if (HEARTBEAT_FRAMES.has(f.payload)) continue;
     let m;
     try {
       m = JSON.parse(f.payload);
     } catch {
-      problems.push(`${p.name}: non-JSON frame`);
+      problems.push(`${p.name}: non-JSON frame ${JSON.stringify(String(f.payload).slice(0, 40))}`);
       continue;
     }
     walk(m, "$", m);
