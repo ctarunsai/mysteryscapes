@@ -6,6 +6,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import type { AddressInfo } from "node:net";
 import { MemoryProfileStore, type ProfileStore } from "@mysteryscapes/game-core";
 import { RoomSession, isRoomCode, makeRoomCode, type Conn } from "../session";
+import { corsOrigin, originAllowed, parseAllowedOrigins, roomCreationLimiters, takeAll } from "../security";
 
 export interface ServerOptions {
   port?: number;
@@ -14,6 +15,14 @@ export interface ServerOptions {
   clientDist?: string | null; // serve the built client from here (single-port "npm start")
   log?: (msg: string, data?: unknown) => void;
   roomIdleMs?: number;
+  /** "*" (default) or comma-separated list of allowed browser origins (also checked on WebSocket upgrades). */
+  allowedOrigin?: string;
+  /** Cap on simultaneously open rooms (protects the free tier from abuse). */
+  maxRooms?: number;
+  /** Trust X-Forwarded-For / CF-Connecting-IP for rate limiting (only behind a proxy you control). */
+  trustProxy?: boolean;
+  /** [per minute, per hour] room creations per client IP. Defaults from env or 20/120. */
+  roomCreateLimits?: [number, number];
 }
 
 const MIME: Record<string, string> = {
@@ -26,6 +35,14 @@ export async function startServer(opts: ServerOptions = {}) {
   const log = opts.log ?? (() => {});
   const rooms = new Map<string, RoomSession>();
   const idleMs = opts.roomIdleMs ?? 15 * 60_000;
+  const allowed = parseAllowedOrigins(opts.allowedOrigin ?? process.env.ALLOWED_ORIGIN);
+  const maxRooms = opts.maxRooms ?? Number(process.env.MAX_ROOMS ?? 500);
+  const createLimit = roomCreationLimiters(...(opts.roomCreateLimits ?? [Number(process.env.ROOM_CREATE_PER_MIN ?? 20), Number(process.env.ROOM_CREATE_PER_HOUR ?? 120)]));
+  const clientKey = (req: IncomingMessage) => {
+    const fwd = opts.trustProxy ? String(req.headers["cf-connecting-ip"] ?? req.headers["x-forwarded-for"] ?? "").split(",")[0].trim() : "";
+    return fwd || req.socket.remoteAddress || "unknown";
+  };
+  const selfOrigin = (req: IncomingMessage) => `http://${req.headers.host ?? ""}`;
 
   const newSession = (code: string) =>
     new RoomSession(code, {
@@ -36,8 +53,8 @@ export async function startServer(opts: ServerOptions = {}) {
       log,
     });
 
-  const json = (res: ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
+  const json = (res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) => {
+    res.writeHead(status, { "Content-Type": "application/json", "Access-Control-Allow-Origin": corsOrigin(allowed, (res.req as IncomingMessage | undefined)?.headers.origin), Vary: "Origin", "Cache-Control": "no-store", ...extra });
     res.end(JSON.stringify(body));
   };
 
@@ -56,12 +73,17 @@ export async function startServer(opts: ServerOptions = {}) {
 
   const http = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
+    const reqOrigin = req.headers.origin;
     if (req.method === "OPTIONS") {
-      res.writeHead(204, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Access-Control-Allow-Headers": "Content-Type" });
+      res.writeHead(204, { "Access-Control-Allow-Origin": corsOrigin(allowed, reqOrigin), Vary: "Origin", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Access-Control-Allow-Headers": "Content-Type" });
       return res.end();
     }
     if (url.pathname === "/api/health") return json(res, 200, { ok: true, rooms: rooms.size });
     if (url.pathname === "/api/rooms" && req.method === "POST") {
+      if (!originAllowed(allowed, req.headers.origin, selfOrigin(req)) && req.headers.origin) return json(res, 403, { error: "origin not allowed" });
+      const rl = takeAll(createLimit, clientKey(req), Date.now());
+      if (!rl.ok) return json(res, 429, { error: "Too many rooms created. Please wait a moment." }, { "Retry-After": String(rl.retryAfter) });
+      if (rooms.size >= maxRooms) return json(res, 503, { error: "The game is very busy right now. Please try again in a few minutes." });
       let code = makeRoomCode(() => randomInt(0, 256));
       while (rooms.has(code)) code = makeRoomCode(() => randomInt(0, 256));
       rooms.set(code, newSession(code));
@@ -81,6 +103,12 @@ export async function startServer(opts: ServerOptions = {}) {
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
   http.on("upgrade", (req, socket, head) => {
+    if (!originAllowed(allowed, req.headers.origin, selfOrigin(req))) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      log("ws origin refused", req.headers.origin);
+      return;
+    }
     const m = (req.url ?? "").match(/^\/ws\/([A-Z0-9]{5})(?:\?.*)?$/);
     const session = m && isRoomCode(m[1]) ? rooms.get(m[1]) : undefined;
     if (!session) {
