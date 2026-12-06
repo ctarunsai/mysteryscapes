@@ -1,6 +1,7 @@
 name: Deploy 3D client
 
-# Manual only (Actions -> "Deploy 3D client" -> Run workflow). Does not touch deploy.yml or the classic Pages project.
+# Manual re-deploy only. The main Deploy workflow (deploy.yml) already deploys the 3D client after every green CI on main;
+# use this to redeploy 3D alone (Actions -> "Deploy 3D client" -> Run workflow).
 # Builds apps/client-3d against the live room server and deploys it to the Cloudflare Pages project "mysteryscapes-3d".
 # The 3D client needs the presence protocol (game-core `pose3d` / `inspecting`), and the server must allow the
 # mysteryscapes-3d.pages.dev origin (apps/server/wrangler.toml ALLOWED_ORIGIN). Both ship with this branch's server:
@@ -35,8 +36,8 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: lts/*
           cache: npm
