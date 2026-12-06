@@ -5,6 +5,9 @@ import "@fontsource/inter/600.css";
 import "@fontsource/special-elite/400.css";
 import "@fontsource/caveat/500.css";
 import "./style.css";
+import { installErrorHandlers } from "./errors";
+
+installErrorHandlers();
 import { App } from "./ui/app";
 import { createAdManager } from "./ads";
 

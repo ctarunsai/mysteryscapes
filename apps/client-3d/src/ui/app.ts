@@ -11,7 +11,8 @@ import { CREATORS, licenseRows, assetRows } from "./credits";
 import { shareText, groupCluesByLock, lockoutSecondsFromError, AWARD_NAMES, type ResultExtras } from "./extras";
 
 type ViewResultX = NonNullable<ClientView["result"]> & ResultExtras;
-import { Connection, createRoom, roomExists, type NetStatus } from "../net";
+import { Connection, createRoom, roomInfo, seatHeldElsewhere, type NetStatus } from "../net";
+import { errors } from "../errors";
 import { loadProfile, saveProfile, type LocalProfile } from "../profile";
 import { INVITE_CODE } from "../config";
 import type { AdManager } from "../ads";
@@ -45,6 +46,10 @@ export class App {
   private root: HTMLElement;
   private toastBox = h("div", { class: "toasts", testid: "toasts" });
   private statusBadge = h("div", { class: "net-status", testid: "net-status" });
+  /** Reliability: one friendly banner for connection / graphics / room-availability problems (never silent). */
+  private banner = h("div", { class: "banner hidden", testid: "banner", role: "status" });
+  private bannerKind = "";
+  private waitTimer = 0;
   private chatLog = h("div", { class: "chat-log", testid: "chat-log" });
   private chatInput = h("input", { class: "chat-input", testid: "chat-input", placeholder: "Say something…", maxlength: 200 });
   private chatPanel: HTMLElement;
@@ -87,7 +92,8 @@ export class App {
     this.chatLog.setAttribute("role", "log");
     this.toastBox.setAttribute("aria-live", "polite");
     this.root = h("div", { class: "app" });
-    mount.append(this.root, this.toastBox, this.statusBadge);
+    mount.append(this.root, this.toastBox, this.statusBadge, this.banner);
+    errors.context = () => ({ phase: this.view?.phase ?? this.screen ?? "menu", roomId: this.view?.run?.roomId });
     this.chatInput.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Enter") this.sendChat();
@@ -122,6 +128,14 @@ export class App {
         return !!it;
       },
       closeCloseup: () => app.closeCloseup(),
+      /** Reliability tests: simulate a GPU reset; read what the error reporter sent. */
+      loseContext: (ms?: number) => app.engine?.simulateContextLoss(ms) ?? false,
+      get errorLog() {
+        return errors.log;
+      },
+      get banner() {
+        return app.bannerKind;
+      },
       setQuality: (q: Quality) => app.setQuality(q),
       drop: () => app.conn?.dropForTest(),
       abandon: () => app.send({ type: "abandon" }),
@@ -162,27 +176,96 @@ export class App {
   private async joinRoom(code: string, resuming = false): Promise<void> {
     code = code.toUpperCase().trim();
     if (!/^[A-Z0-9]{5}$/.test(code)) return this.toast("Room codes have 5 letters/numbers", "warn");
+    window.clearTimeout(this.waitTimer);
+    let info;
     try {
-      if (!(await roomExists(code))) {
-        Connection.clearSeat();
-        if (resuming) return this.showMenu();
-        return this.toast(`Room ${code} doesn't exist (or has closed)`, "warn");
-      }
+      info = await roomInfo(code);
     } catch {
-      return this.toast("Can't reach the game server", "warn");
+      this.showBanner("offline", "Can't reach the game server. Check your internet and try again.", [["Try again", () => void this.joinRoom(code, resuming)]]);
+      return;
     }
+    const seat = Connection.savedSeat();
+    const mySeat = seat?.roomCode === code ? seat : null;
+    if (!info.exists) {
+      Connection.clearSeat();
+      if (resuming) return this.showMenu();
+      this.showMenu();
+      this.showBanner("gone", `Case ${code} has closed (rooms close a while after everyone leaves). Open a new case and share its invite link.`, [["OK", () => this.hideBanner()]]);
+      return;
+    }
+    if (!mySeat && info.phase === "lobby" && (info.players ?? 0) >= MAX_PLAYERS) {
+      this.showMenu();
+      this.showBanner("full", `Case ${code} is full (${MAX_PLAYERS} detectives). Ask them to finish, or open a new case.`, [["OK", () => this.hideBanner()]]);
+      return;
+    }
+    // a duplicated tab carries this tab's seat token: join as a new player instead of kicking the original tab off
+    if (mySeat && (await seatHeldElsewhere(mySeat.playerId))) Connection.clearSeat();
+    this.hideBanner();
     this.conn?.close();
     const conn = new Connection(code, () => ({ type: "hello", profileId: this.profile.profileId, customization: this.profile.customization }));
     this.conn = conn;
     conn.onMessage = (m) => this.onMessage(m);
     conn.onStatus = (s) => this.onStatus(s);
+    conn.onTrouble = (t) => errors.report("ws", `reconnect failing (attempt ${t.attempts}, close code ${t.code})`);
     conn.open();
     history.replaceState(null, "", `?room=${code}`);
   }
 
+  /** Late joiner: a run is in progress. Wait (politely) and join as soon as the room is back in its lobby. */
+  private waitForLobby(code: string): void {
+    this.showBanner("waiting", `A case is in progress in room ${code}. You'll join automatically when they're back in the lobby.`, [["Stop waiting", () => {
+      window.clearTimeout(this.waitTimer);
+      this.hideBanner();
+    }]]);
+    const poll = async () => {
+      if (this.bannerKind !== "waiting") return;
+      const info = await roomInfo(code).catch(() => null);
+      if (this.bannerKind !== "waiting") return;
+      if (info && !info.exists) {
+        this.showBanner("gone", `Case ${code} has closed. Open a new case and share its invite link.`, [["OK", () => this.hideBanner()]]);
+        return;
+      }
+      if (info?.phase === "lobby" && (info.players ?? 0) < MAX_PLAYERS) return void this.joinRoom(code);
+      this.waitTimer = window.setTimeout(poll, 5000);
+    };
+    this.waitTimer = window.setTimeout(poll, 5000);
+  }
+
+  private showBanner(kind: string, text: string, actions: [string, () => void][] = [], spinner = false): void {
+    this.bannerKind = kind;
+    this.banner.className = `banner ${kind}`;
+    this.banner.dataset.kind = kind;
+    this.banner.replaceChildren(
+      ...(spinner ? [h("span", { class: "spin", "aria-hidden": "true" })] : []),
+      h("span", { class: "banner-text" }, text),
+      ...actions.map(([label, fn], i) => h("button", { class: "btn small", testid: `banner-action-${i}`, onclick: fn }, label)),
+    );
+  }
+
+  private hideBanner(kind?: string): void {
+    if (kind && this.bannerKind !== kind) return;
+    this.bannerKind = "";
+    this.banner.className = "banner hidden";
+    this.banner.dataset.kind = "";
+    this.banner.replaceChildren();
+  }
+
   private onStatus(s: NetStatus): void {
-    this.statusBadge.textContent = s === "online" ? "" : s === "reconnecting" ? "Reconnecting…" : s === "connecting" ? "Connecting…" : s === "closed" ? "Disconnected" : "";
+    this.statusBadge.textContent = s === "connecting" ? "Connecting…" : "";
     this.statusBadge.className = `net-status ${s}`;
+    const conn = this.conn;
+    if (s === "online") {
+      this.hideBanner("reconnecting");
+      this.hideBanner("closed");
+      this.hideBanner("othertab");
+    } else if (s === "reconnecting") {
+      this.showBanner("reconnecting", "Reconnecting… your seat and clues are saved.", [], true);
+    } else if (s === "closed" && conn && this.view) {
+      const code = this.view.roomCode;
+      if (conn.lastCloseCode === 4001) this.showBanner("othertab", "This case is open in another tab or window.", [["Play here", () => void this.joinRoom(code)]]);
+      else if (conn.lastCloseCode === 4005 || conn.lastCloseCode === 4006) this.hideBanner();
+      else if (conn.lastCloseCode !== 4003) this.showBanner("closed", "Disconnected from the case.", [["Rejoin", () => void this.joinRoom(code)]]);
+    }
   }
 
   private onMessage(m: ServerMessage): void {
@@ -196,10 +279,13 @@ export class App {
       }
       this.toast(m.message, "warn");
       if (m.code === "join_failed") {
+        const code = this.conn?.roomCode ?? "";
         Connection.clearSeat();
         this.conn?.close();
         this.conn = null;
         this.showMenu();
+        if (/in progress/i.test(m.message) && code) this.waitForLobby(code);
+        else if (/full/i.test(m.message)) this.showBanner("full", `That case is full (${MAX_PLAYERS} detectives). Open a new case, or try again when someone leaves.`, [["OK", () => this.hideBanner()]]);
       }
       return;
     }
@@ -752,6 +838,23 @@ export class App {
       this.canvas = h("canvas", { class: "gl", testid: "gl" });
       this.engine = new Engine(this.canvas, defaultQuality());
       this.assets = new Assets(this.engine.renderer);
+      this.engine.onFrameError = (err) => errors.report("render", err);
+      let lostTimer = 0;
+      this.engine.onContextLost = () => {
+        errors.report("webgl", "WebGL context lost");
+        this.showBanner("gl-lost", "Graphics paused while your device resets them. Restoring…", [], true);
+        // some devices never give the context back: offer a reload (the seat survives it, sessionStorage)
+        lostTimer = window.setTimeout(() => this.showBanner("gl-lost", "Graphics stopped on this device. Reloading brings you straight back to your seat.", [["Reload", () => location.reload()]]), 8000);
+      };
+      this.engine.onContextRestored = () => {
+        window.clearTimeout(lostTimer);
+        this.hideBanner("gl-lost");
+        // rebuild the room on the fresh context (cached models/textures are re-uploaded)
+        if (this.view?.phase === "playing") {
+          this.loadedRun = "";
+          this.render();
+        }
+      };
       window.addEventListener("resize", () => this.engine?.resize());
     }
     return this.engine;

@@ -8,6 +8,7 @@ import { HEARTBEAT, HEARTBEAT_ACK, RoomSession, isRoomCode, makeRoomCode, type C
 import { corsHeaders, isOriginAllowed, parseAllowList } from "../origin";
 import { roomCreationLimiters, takeAll } from "../security";
 import { FEEDBACK_MAX_BODY, acceptFeedback, adminAuthorized, feedbackLimiters, type FeedbackStore } from "../feedback";
+import { ERRORS_MAX_BODY, acceptClientError, errorLimiters } from "../errors";
 
 export interface Env {
   ROOMS: DurableObjectNamespace<RoomDO>;
@@ -24,6 +25,7 @@ export interface Env {
 // Per-isolate fallback limiter (best effort; the RL binding is global).
 const createLimit = roomCreationLimiters();
 const fbLimits = feedbackLimiters();
+const errLimits = errorLimiters();
 
 /** Feedback storage: a single SQLite Durable Object (free plan), keeping the newest 20k entries. */
 export class FeedbackDO extends DurableObject<Env> {
@@ -321,6 +323,26 @@ export default {
       const ip = req.headers.get("CF-Connecting-IP") ?? "unknown";
       const r = await acceptFeedback(body, { ip, now: Date.now(), store: feedbackStore(env), limiters: fbLimits, id: randomHex(8) });
       return Response.json(r.body, { status: r.status, headers: { ...cors, ...(r.retryAfter ? { "Retry-After": String(r.retryAfter) } : {}) } });
+    }
+    if (url.pathname === "/api/errors" && req.method === "POST") {
+      const raw = await req.text();
+      if (raw.length > ERRORS_MAX_BODY) return Response.json({ error: "too large" }, { status: 413, headers: cors });
+      let body: unknown;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        return Response.json({ error: "invalid JSON" }, { status: 400, headers: cors });
+      }
+      const ip = req.headers.get("CF-Connecting-IP") ?? "unknown";
+      const r = await acceptClientError(body, { ip, now: Date.now(), store: feedbackStore(env), limiters: errLimits, id: randomHex(8) });
+      return Response.json(r.body, { status: r.status, headers: { ...cors, ...(r.retryAfter ? { "Retry-After": String(r.retryAfter) } : {}) } });
+    }
+    if (url.pathname === "/api/errors" && req.method === "GET") {
+      if (!adminAuthorized(req.headers.get("Authorization"), env.ADMIN_TOKEN)) return Response.json({ error: "unauthorized" }, { status: 401, headers: cors });
+      const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 100) || 100));
+      const since = Number(url.searchParams.get("since") ?? 0) || 0;
+      const items = await feedbackStore(env).list({ limit, since, kind: "error" });
+      return Response.json({ items }, { headers: { ...cors, "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/api/feedback" && req.method === "GET") {
       if (!adminAuthorized(req.headers.get("Authorization"), env.ADMIN_TOKEN)) return Response.json({ error: "unauthorized" }, { status: 401, headers: cors });

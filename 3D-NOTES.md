@@ -1,0 +1,7 @@
+# 3D polish pass (feat/3d-polish) — progress notes
+
+Times IST. Worktree /workspace/mysteryscapes-3dp, branch feat/3d-polish from origin/main 9879f91.
+- 00:41 main CI 47687068398 success + Deploy 47689561076 success. Worktree created.
+- Review of current 3D (3d-live, round2, playtest-1 shots): rooms read well but lighting is flat on "low" (no shadows/AO/post), no contact shadows under feet/furniture, wall-floor joins look CG, characters are stocky identical grey-hoodie bodies (only colour ring + hat differ), no floor tap-to-walk (objects only), camera only clamped to room bounds (can clip into tall props), loading card has no tips, first room ~7.9 MB + 2.4 MB characters, nearest inspectable not highlighted.
+- 00:43 Priority change from owner: RELIABILITY first (a-d), then visuals. Also add playtest1 MODE=3d + a 3D real-player test to CI. URLs mysteryscapes-3d.pages.dev / mysteryscapes.pages.dev must not change.
+- 00:50 (a)+(b)+(d) client/server code: POST/GET /api/errors (kind "error" in the feedback store, same ADMIN_TOKEN, scrubPII, IP 10/min 150/day; client dedupe + 8/load cap), window error/unhandledrejection/render-loop/WebGL/WS-trouble reporting, WebGL context-lost recovery (rebuild room on restore, reload offer after 8 s), friendly banner (reconnecting / other tab / closed / full / gone / waiting), duplicate-tab detection (BroadcastChannel), late joiner waits for lobby, host migration after 20 s disconnected, iOS audio unlock. Unit tests added (game-core reliability, server errors, client reporter). Local lint/typecheck/tests green.
