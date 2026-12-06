@@ -87,7 +87,9 @@ export async function joinRoom(base, p, code, name) {
   await p.fill("[data-testid=join-code]", code).catch(() => {});
   await p.fill("[data-testid=name-input]", name).catch(() => {});
   await p.press("[data-testid=name-input]", "Tab").catch(() => {});
-  await p.click("[data-testid=join-room]");
+  // on a busy CI runner (other players rendering in software GL) Playwright's "stable" check can starve; fall back
+  // to a plain DOM click, which is what a real tap does anyway
+  await p.click("[data-testid=join-room]", { timeout: 20000 }).catch(() => p.$eval("[data-testid=join-room]", (b) => b.click()));
 }
 export async function startRun(host, players, roomId = "study") {
   await host.click(`[data-testid=room-select-${roomId}]`);

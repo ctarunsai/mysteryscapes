@@ -53,6 +53,7 @@ export class App {
   private glintFor = 0;
   private splitTipShownRun = "";
   private splitTip: HTMLElement | null = null;
+  private splitTipRetry = 0;
   private lastClueLock = "";
   private screen: Screen | null = null;
   private root: HTMLElement;
@@ -1264,6 +1265,12 @@ export class App {
     const run = this.view?.run;
     const host = this.play.hud?.parentElement;
     if (!run || this.splitTip || !host) return;
+    // wait until the room is on screen (loading card gone, intro dismissed) so the tip isn't hidden or timed out unseen
+    if (this.play.loading?.isConnected || document.querySelector("[data-testid=intro-begin]")) {
+      window.clearTimeout(this.splitTipRetry);
+      this.splitTipRetry = window.setTimeout(() => this.view?.run?.runId === run.runId && this.showSplitTip(afterEmpty), 800);
+      return;
+    }
     const KEY = "mysteryscapes3d.splittip.v1";
     let seen = false;
     try {
