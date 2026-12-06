@@ -419,7 +419,11 @@ export class RoomScene extends Phaser.Scene {
   update(): void {
     // wall-clock dt (Phaser's smoothed delta under-reports on slow frames, which made walking crawl)
     const nowMs = performance.now();
-    const dt = this.lastFrame ? Math.min(0.25, (nowMs - this.lastFrame) / 1000) : 0;
+    const rawDt = this.lastFrame ? (nowMs - this.lastFrame) / 1000 : 0;
+    // keyboard steering steps are capped (no tunnelling through walls on a long frame); click paths follow
+    // pre-computed walkable waypoints, so they may use most of a slow frame: a 2-5 fps device still walks at full pace
+    const dt = Math.min(0.25, rawDt);
+    const pathDt = Math.min(1, rawDt);
     this.lastFrame = nowMs;
     if (!this.me || !this.plan) return;
     const me = this.me;
@@ -452,7 +456,7 @@ export class RoomScene extends Phaser.Scene {
       moving = tx !== me.x || ty !== me.y;
       me.setPose(tx, ty, f, moving ? "walk" : "idle");
     } else if (this.path.length) {
-      let budget = speed * dt;
+      let budget = speed * pathDt;
       let x = me.x;
       let y = me.y;
       let facing = me.facing;
