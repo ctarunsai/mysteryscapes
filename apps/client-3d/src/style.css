@@ -155,7 +155,7 @@ canvas.gl { display: block; width: 100%; height: 100%; outline: none; touch-acti
   box-shadow: 0 0 30px rgba(201,163,90,0.25); transition: opacity .2s, transform .2s;
 }
 .prompt3d.hidden { opacity: 0; pointer-events: none; transform: translate(-50%, 8px); }
-.prompt3d kbd { font-family: var(--type); background: linear-gradient(#f0dca8, #b99556); color: #20160d; border-radius: 6px; padding: 0.15rem 0.55rem; font-size: 1rem; box-shadow: 0 2px 0 #6b5126; }
+.prompt3d kbd { font-family: var(--sans); font-weight: 700; background: linear-gradient(#f0dca8, #b99556); color: #20160d; border-radius: 6px; padding: 0.15rem 0.55rem; font-size: 1rem; box-shadow: 0 2px 0 #6b5126; }
 .emote-bar { position: absolute; left: 1rem; bottom: 1rem; display: flex; gap: 0.3rem; }
 .emote { padding: 0.3rem 0.5rem; font-size: 1.15rem; background: rgba(20,14,9,0.7); }
 .help3d { position: absolute; right: 1rem; bottom: 1rem; color: rgba(243,233,214,0.6); font-size: 0.8rem; text-shadow: 0 1px 4px #000; pointer-events: none; }

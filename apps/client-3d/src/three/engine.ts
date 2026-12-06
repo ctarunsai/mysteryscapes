@@ -55,6 +55,7 @@ export class Engine {
   private running = false;
   private last = performance.now();
   private frames: number[] = [];
+  private frameNo = 0;
   stats: FrameStats = { fps: 0, frameMs: 0, drawCalls: 0, triangles: 0 };
   onFrame: (dt: number, t: number) => void = () => {};
 
@@ -158,6 +159,11 @@ export class Engine {
       this.onFrame(dt, now / 1000);
       const t0 = performance.now();
       this.renderer.info.reset();
+      // shadow maps are the most expensive pass (point lights = 6 renders); scenes are mostly static, so
+      // refresh them every other frame on medium (characters still cast moving shadows at ~30 Hz)
+      this.frameNo++;
+      this.renderer.shadowMap.autoUpdate = false;
+      if (this.quality === "high" || this.frameNo % 2 === 0) this.renderer.shadowMap.needsUpdate = true;
       if (this.film) this.film.uniforms.time.value = now / 1000;
       if (this.composer) this.composer.render(dt);
       else this.renderer.render(this.scene, this.camera);

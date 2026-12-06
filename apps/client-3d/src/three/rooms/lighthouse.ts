@@ -206,7 +206,7 @@ export async function buildLighthouse(ctx: BuildCtx): Promise<BuiltRoom> {
     colliders: P.colliders,
     bounds: { kind: "circle", x: 0, z: 0, r: R },
     ceiling: H,
-    spawn: [new THREE.Vector3(-0.9, 0, 3.4), new THREE.Vector3(0.3, 0, 3.6), new THREE.Vector3(1.4, 0, 3.2), new THREE.Vector3(-0.3, 0, 2.6)],
+    spawn: [new THREE.Vector3(-0.8, 0, 2.2), new THREE.Vector3(0.5, 0, 2.4), new THREE.Vector3(1.5, 0, 1.9), new THREE.Vector3(-1.6, 0, 1.7)],
     devices: {},
     exposure: 1.1,
     update(dt, t) {

@@ -76,7 +76,7 @@ async function polyhavenTexture(id) {
     mkdirSync(dirname(out), { recursive: true });
     const common = ["--t2", "--genmipmap", "--encode", "etc1s", "--clevel", "2", "--qlevel", "160"];
     if (key === "diff") toktx([...common, "--assign_oetf", "srgb", out, raw]);
-    else if (key === "nor_gl") toktx([...common, "--assign_oetf", "linear", "--normal_mode", out, raw]);
+    else if (key === "nor_gl") toktx([...common.slice(0, -2), "--qlevel", "220", "--assign_oetf", "linear", out, raw]);
     else toktx([...common, "--assign_oetf", "linear", out, raw]);
   }
 }

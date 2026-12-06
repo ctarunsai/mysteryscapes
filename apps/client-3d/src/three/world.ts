@@ -4,7 +4,8 @@ import type { AnimState, ClientView, Pose, RoomId, ViewPlayer } from "@mysterysc
 import type { Engine } from "./engine";
 import type { Assets } from "./assets";
 import { ROOM_BUILDERS, type BuiltRoom, type Interactable } from "./rooms";
-import { Character, createCharacter, PoseBuffer } from "./characters";
+import { Character, createCharacter } from "./characters";
+import { PoseBuffer } from "./pose-buffer";
 import { makeRng } from "./variation";
 import { angleDelta, clampToBounds, moveVector, resolve, shouldSendPose } from "./movement";
 
