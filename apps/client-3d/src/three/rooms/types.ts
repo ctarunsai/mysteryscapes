@@ -3,7 +3,8 @@ import type { RoomId } from "@mysteryscapes/game-core";
 import type { Assets } from "../assets";
 import type { Rng } from "../variation";
 
-export type Collider = { kind: "box"; minX: number; maxX: number; minZ: number; maxZ: number } | { kind: "circle"; x: number; z: number; r: number };
+/** Floor footprint of a prop; `h` = how tall it is (camera collision passes over low furniture). */
+export type Collider = ({ kind: "box"; minX: number; maxX: number; minZ: number; maxZ: number } | { kind: "circle"; x: number; z: number; r: number }) & { h?: number };
 export type Bounds = { kind: "rect"; minX: number; maxX: number; minZ: number; maxZ: number } | { kind: "circle"; x: number; z: number; r: number };
 
 /** A searchable/operable thing in the 3D room, mapped 1:1 to a game-core room object id. */
@@ -35,6 +36,8 @@ export interface BuiltRoom {
   interactables: Map<string, Interactable>;
   colliders: Collider[];
   bounds: Bounds;
+  /** The actual walls when they differ from the walkable bounds (realism pass: wall/floor AO sits on them). */
+  shell?: Bounds;
   /** Where the orbit camera may go (defaults to bounds). Lets the camera pull back through a cut-away wall. */
   cameraBounds?: Bounds;
   /** Walls hidden while the camera is behind them (plane normal points into the room). */
@@ -44,6 +47,10 @@ export interface BuiltRoom {
   /** Hooks for device visuals (typewriter paper, safe dial, ...). */
   devices: { typewriterText?: (lines: string[]) => void; spinDial?: (turns: number) => void };
   exposure: number;
+  /** Optional soft light beams (realism pass): moonlight through windows, lamp cones. */
+  shafts?: { from: THREE.Vector3; to: THREE.Vector3; radiusTop: number; radiusBottom: number; color: THREE.ColorRepresentation; opacity?: number }[];
+  /** Optional: decorative props loaded after the room is already playable (progressive loading). */
+  lateLoad?: () => Promise<void>;
   update(dt: number, t: number): void;
 }
 
@@ -74,12 +81,13 @@ export class Placer {
     obj.updateMatrixWorld(true);
     const fp = o.footprint;
     if (fp) {
-      if ("r" in fp) this.colliders.push({ kind: "circle", x: o.x, z: o.z, r: fp.r });
+      const h = new THREE.Box3().setFromObject(obj).max.y;
+      if ("r" in fp) this.colliders.push({ kind: "circle", x: o.x, z: o.z, r: fp.r, h });
       else {
         // rotate the local rectangle into world space and store its axis-aligned bounds (rooms use 90° steps)
         const c = Math.abs(Math.cos(o.ry ?? 0)), s = Math.abs(Math.sin(o.ry ?? 0));
         const hw = (fp.w / 2) * c + (fp.d / 2) * s, hd = (fp.w / 2) * s + (fp.d / 2) * c;
-        this.colliders.push({ kind: "box", minX: o.x - hw, maxX: o.x + hw, minZ: o.z - hd, maxZ: o.z + hd });
+        this.colliders.push({ kind: "box", minX: o.x - hw, maxX: o.x + hw, minZ: o.z - hd, maxZ: o.z + hd, h });
       }
     }
     return obj;

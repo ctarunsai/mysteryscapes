@@ -7,7 +7,8 @@ import { ROOM_BUILDERS, type BuiltRoom, type Interactable } from "./rooms";
 import { Character, createCharacter } from "./characters";
 import { PoseBuffer } from "./pose-buffer";
 import { makeRng } from "./variation";
-import { angleDelta, clampToBounds, moveVector, resolve, shouldSendPose } from "./movement";
+import { angleDelta, cameraClearance, clampToBounds, findPath, moveVector, resolve, shouldSendPose, walkGrid, type Grid } from "./movement";
+import { enhanceRoom } from "./realism";
 
 const PLAYER_RADIUS = 0.3;
 const WALK_SPEED = 1.7;
@@ -57,13 +58,19 @@ export class World {
   private keys = new Set<string>();
   joystick = { x: 0, y: 0 };
   private dragging: { id: number; x: number; y: number; moved: number } | null = null;
-  private autoWalk: { target: THREE.Vector3; it: Interactable; until: number } | null = null;
+  /** Click/tap-to-walk: A* waypoints round the furniture; `it` = inspect on arrival (null = just walk there). */
+  private autoWalk: { path: THREE.Vector3[]; it: Interactable | null; until: number } | null = null;
+  private grid: Grid | null = null;
+  private tapMarker: THREE.Mesh | null = null;
+  private tapMarkerT = 0;
   private lastSent: { x: number; z: number; ry: number; anim: AnimState } | null = null;
   private lastSentAt = 0;
   private prompt: Interactable | null = null;
   private sparkles = new Map<string, CSS2DObject>();
   private raycaster = new THREE.Raycaster();
+  private tmpV2 = new THREE.Vector2();
   private disposed = false;
+  private realism: ((t: number, pxScale: number) => void) | null = null;
   enabled = true;
 
   constructor(private engine: Engine, private assets: Assets, private overlay: HTMLElement, private cb: WorldCallbacks) {
@@ -86,6 +93,7 @@ export class World {
     const room = await ROOM_BUILDERS[roomId]({ assets: this.assets, rng: makeRng(`${runId}:${roomId}`), shadowSize: this.engine.shadowMapSize, shadows: this.engine.quality !== "low", richShadows: this.engine.quality === "high" });
     if (this.disposed) return;
     this.room = room;
+    this.realism = enhanceRoom(room, this.engine.quality, [...runId].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7));
     this.engine.renderer.toneMappingExposure = room.exposure;
     this.engine.setScene(room.scene);
     this.engine.applyQuality(this.engine.quality);
@@ -250,7 +258,7 @@ export class World {
 
   walkTo(objectId: string): void {
     const it = this.room?.interactables.get(objectId);
-    if (it) this.autoWalk = { target: it.reach.clone(), it, until: performance.now() + 8000 };
+    if (it) this.walkTo3(it.reach, it);
   }
 
   debugState() {
@@ -348,12 +356,38 @@ export class World {
         const it = this.room.interactables.get(id);
         if (it) {
           if (this.prompt?.id === id) this.cb.onInteract(it);
-          else this.autoWalk = { target: it.reach.clone(), it, until: performance.now() + 8000 };
+          else this.walkTo3(it.reach, it);
         }
         return;
       }
-      if (h.distance > 0) break; // first opaque hit was not interactive
+      // first opaque hit was not interactive: a tap on the floor walks there (round the furniture)
+      if (h.point.y < 0.06 && h.face && h.face.normal.y > 0.5) {
+        this.walkTo3(h.point, null);
+        this.showTapMarker(h.point);
+      }
+      break;
     }
+  }
+
+  /** Start walking along a path to `goal` (and inspect `it` on arrival). */
+  private walkTo3(goal: THREE.Vector3, it: Interactable | null): void {
+    if (!this.room) return;
+    this.grid ??= walkGrid(this.room.colliders, this.room.bounds, PLAYER_RADIUS, 0.2);
+    const pts = findPath({ x: this.pos.x, z: this.pos.z }, { x: goal.x, z: goal.z }, this.grid);
+    const path = (pts.length ? pts : [{ x: goal.x, z: goal.z }]).map((p) => new THREE.Vector3(p.x, 0, p.z));
+    this.autoWalk = { path, it, until: performance.now() + 4000 + path.length * 2500 };
+  }
+
+  private showTapMarker(p: THREE.Vector3): void {
+    if (!this.room) return;
+    if (!this.tapMarker) {
+      this.tapMarker = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.22, 32), new THREE.MeshBasicMaterial({ color: 0xf3d9a4, transparent: true, depthWrite: false, toneMapped: false }));
+      this.tapMarker.rotation.x = -Math.PI / 2;
+      this.tapMarker.raycast = () => {};
+    }
+    this.room.scene.add(this.tapMarker);
+    this.tapMarker.position.set(p.x, 0.015, p.z);
+    this.tapMarkerT = 1;
   }
 
   /* ---------------- frame ---------------- */
@@ -374,6 +408,16 @@ export class World {
     const room = this.room;
     if (!room) return;
     room.update(dt, t);
+    if (this.tapMarker && this.tapMarkerT > 0) {
+      this.tapMarkerT = Math.max(0, this.tapMarkerT - dt * 1.4);
+      (this.tapMarker.material as THREE.MeshBasicMaterial).opacity = this.tapMarkerT;
+      this.tapMarker.scale.setScalar(1 + (1 - this.tapMarkerT) * 0.6);
+      if (this.tapMarkerT === 0) this.tapMarker.removeFromParent();
+    }
+    if (this.realism) {
+      const cam = this.engine.camera;
+      this.realism(t, this.engine.renderer.getDrawingBufferSize(this.tmpV2).y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));
+    }
     let anim: AnimState = "idle";
     let speed = 0;
     if (!this.closeup && this.enabled) {
@@ -390,16 +434,27 @@ export class World {
       if (fwd !== 0 || right !== 0) this.onActivity?.("move");
       const run = k.has("shift") || Math.hypot(this.joystick.x, this.joystick.y) > 0.92;
       if (this.autoWalk) {
-        const d = new THREE.Vector3(this.autoWalk.target.x - this.pos.x, 0, this.autoWalk.target.z - this.pos.z);
+        const aw = this.autoWalk;
+        let tgt = aw.path[0];
+        let d = new THREE.Vector3(tgt.x - this.pos.x, 0, tgt.z - this.pos.z);
+        // reached a corner of the path: head for the next one
+        while (aw.path.length > 1 && d.length() < 0.22) {
+          aw.path.shift();
+          tgt = aw.path[0];
+          d = new THREE.Vector3(tgt.x - this.pos.x, 0, tgt.z - this.pos.z);
+        }
         const dist = d.length();
-        if (dist < 0.12 || performance.now() > this.autoWalk.until) {
-          const it = this.autoWalk.it;
+        if ((aw.path.length === 1 && dist < 0.12) || performance.now() > aw.until) {
           this.autoWalk = null;
-          this.yaw = Math.atan2(it.anchor.x - this.pos.x, it.anchor.z - this.pos.z);
-          if (dist < 0.6) this.cb.onInteract(it);
+          if (aw.it) {
+            this.yaw = Math.atan2(aw.it.anchor.x - this.pos.x, aw.it.anchor.z - this.pos.z);
+            if (dist < 0.6) this.cb.onInteract(aw.it);
+          }
         } else {
           d.normalize();
-          mv = { x: d.x, z: d.z };
+          // ease in on the last metre so the stop is not abrupt
+          const ease = aw.path.length === 1 ? Math.min(1, 0.35 + dist) : 1;
+          mv = { x: d.x * ease, z: d.z * ease };
         }
       }
       const mag = Math.hypot(mv.x, mv.z);
@@ -473,7 +528,13 @@ export class World {
       const want = this.desiredCam();
       clampToBounds(want as unknown as { x: number; z: number }, 0.25, room.cameraBounds ?? room.bounds);
       want.y = THREE.MathUtils.clamp(want.y, 0.4, room.ceiling - 0.25);
-      const k = 1 - Math.exp(-dt * 8);
+      // camera collision: never sit inside a bookcase/cabinet between us and the camera; pull in instead
+      const head = this.lookPoint();
+      const clear = cameraClearance(head, want, room.colliders, null);
+      const pulled = clear < 1;
+      if (pulled) want.lerpVectors(head, want, Math.max(0.28, clear));
+      // snap in quickly when something is in the way, ease back out gently
+      const k = 1 - Math.exp(-dt * (pulled ? 18 : 6));
       this.camPos.lerp(want, k);
       this.camTarget.lerp(this.lookPoint(), 1 - Math.exp(-dt * 12));
     }

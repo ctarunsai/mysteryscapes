@@ -1,6 +1,6 @@
 import {
-  ACHIEVEMENTS, achievementById, isSafeChatText, COSMETICS, EMOTES, QUICK_PHRASES, ROLES, ROOMS, ROOM_IDS, HINT_COIN_COST, MAX_PLAYERS, getRoom, colorHex, dailyLabel,
-  type ClientView, type Customization, type GameEvent, type ServerMessage, type CosmeticItem,
+  ACHIEVEMENTS, achievementById, isSafeChatText, COSMETICS, EMOTES, QUICK_PHRASES, ROLES, ROOMS, ROOM_IDS, HINT_COIN_COST, MAX_PLAYERS, getRoom, colorHex, dailyLabel, SKIN_TONES, HAIR_COLORS, OUTFIT_COLORS, LOOK_PRESETS,
+  type ClientView, type Customization, type GameEvent, type ServerMessage, type CosmeticItem, type RoleId,
 } from "@mysteryscapes/game-core";
 import { h, clear, fmtTime } from "./dom";
 import { closeupPanel } from "./closeup";
@@ -656,7 +656,7 @@ export class App {
     );
   }
 
-  private customizer(onChange: (c: Customization) => void, unlocked: string[]): HTMLElement {
+  private customizer(onChange: (c: Customization) => void, unlocked: string[], role?: RoleId): HTMLElement {
     const c = { ...this.profile.customization };
     const preview = h("div", { class: "preview" });
     const box = h("div", { class: "customizer" });
@@ -681,6 +681,48 @@ export class App {
           );
           b.addEventListener("click", () => {
             (c as unknown as Record<string, string>)[slot] = it.value;
+            onChange({ ...c });
+            draw();
+          });
+          row.append(b);
+        }
+        opts.append(row);
+      }
+      // 3D look: skin / hair / outfit colours (free) + quick-look presets for your role
+      const looks = [["skin", "skin", SKIN_TONES], ["hair", "hair", HAIR_COLORS], ["outfit", "outfit", OUTFIT_COLORS]] as const;
+      for (const [slot, label, list] of looks) {
+        const row = h("div", { class: "opt-row" }, h("span", { class: "opt-label" }, label));
+        const def = h("button", { class: `opt${c[slot] ? "" : " sel"}`, testid: `opt-${slot}-default`, title: "The character's own look" }, "Original");
+        def.addEventListener("click", () => {
+          delete c[slot];
+          onChange({ ...c });
+          draw();
+        });
+        row.append(def);
+        for (const it of list) {
+          const b = h("button", { class: `opt${c[slot] === it.id ? " sel" : ""}`, testid: `opt-${slot}-${it.id}`, title: it.name, "aria-label": `${label} ${it.name}` }, h("span", { class: "swatch", style: `background:${it.hex}` }));
+          b.addEventListener("click", () => {
+            c[slot] = it.id;
+            onChange({ ...c });
+            draw();
+          });
+          row.append(b);
+        }
+        opts.append(row);
+      }
+      if (role && LOOK_PRESETS[role]) {
+        const row = h("div", { class: "opt-row presets" }, h("span", { class: "opt-label" }, "quick looks"));
+        for (const p of LOOK_PRESETS[role]) {
+          const on = c.body === p.body && c.hat === p.hat && c.skin === p.skin && c.hair === p.hair && c.outfit === p.outfit;
+          const b = h(
+            "button",
+            { class: `opt preset${on ? " sel" : ""}`, testid: `preset-${p.id}`, title: p.name },
+            h("span", { class: "swatch", style: `background:${SKIN_TONES.find((x) => x.id === p.skin)?.hex}` }),
+            h("span", { class: "swatch", style: `background:${OUTFIT_COLORS.find((x) => x.id === p.outfit)?.hex}` }),
+            ` ${p.name}`,
+          );
+          b.addEventListener("click", () => {
+            Object.assign(c, { body: p.body, hat: p.hat, skin: p.skin, hair: p.hair, outfit: p.outfit });
             onChange({ ...c });
             draw();
           });
@@ -796,7 +838,7 @@ export class App {
               this.profile.customization = c;
               saveProfile(this.profile);
               this.send({ type: "set_customization", customization: c });
-            }, v.wallet?.unlocked ?? []),
+            }, v.wallet?.unlocked ?? [], v.players.find((p) => p.id === v.you)?.role ?? undefined),
             h("h3", {}, "Shop"),
             this.shop(v),
           ),

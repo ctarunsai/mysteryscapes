@@ -1,17 +1,86 @@
 import * as THREE from "three";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { colorHex, type AnimState, type Customization } from "@mysteryscapes/game-core";
+import { colorHex, lookHex, type AnimState, type Customization } from "@mysteryscapes/game-core";
 import type { Assets } from "./assets";
 import { brass, mesh } from "./props";
+import { contactShadow } from "./realism";
 
 /** Customisation body -> CC0 rigged human (tevy.dev, shared 56-bone rig with idle/walk/wave/look_around clips). */
-export const BODY_MODELS: Record<string, { path: string; scale: number }> = {
-  classic: { path: "characters/casual_walker", scale: 1 },
-  round: { path: "characters/hiker", scale: 1 },
-  tall: { path: "characters/dog_walker", scale: 1.03 },
-  tiny: { path: "characters/cyclist", scale: 0.92 },
+export const BODY_MODELS: Record<string, { path: string; scale: number; look: LookRef }> = {
+  classic: { path: "characters/casual_walker", scale: 1, look: { skin: 0.3, hair: 0.03, outfit: 0.33 } },
+  round: { path: "characters/hiker", scale: 1, look: { skin: 0.3, hair: 0.03, outfit: 0.1 } },
+  tall: { path: "characters/dog_walker", scale: 1.03, look: { skin: 0.28, hair: 0.03, outfit: 0.07 } },
+  tiny: { path: "characters/cyclist", scale: 0.92, look: { skin: 0.09, hair: 0.03, outfit: 0.18 } },
 };
+
+/** Typical linear luminance of each body's own skin / hair / top texels, so a recolour keeps the shading detail. */
+interface LookRef {
+  skin: number;
+  hair: number;
+  outfit: number;
+}
+
+/**
+ * Character customisation on the CC0 models without extra downloads: the texture atlas is recoloured in the
+ * fragment shader. Regions come from the bind-pose height of each vertex (head / torso) plus a skin-tone test on
+ * the texel, so faces and hands take the skin tone, hair the hair colour, and the top garment the outfit colour.
+ */
+function lookMaterial(src: THREE.Material, geo: THREE.BufferGeometry, ref: LookRef): { mat: THREE.MeshStandardMaterial; set(c: Customization): void } {
+  const mat = (src as THREE.MeshStandardMaterial).clone();
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox!;
+  // the rigs may be authored Y-up or Z-up in mesh space: use the longest axis as "height"
+  const size = bb.getSize(new THREE.Vector3());
+  const axis = size.y >= size.z ? "y" : "z";
+  const u = {
+    uMin: { value: axis === "y" ? bb.min.y : bb.min.z },
+    uMax: { value: axis === "y" ? bb.max.y : bb.max.z },
+    uSkin: { value: new THREE.Color() },
+    uHair: { value: new THREE.Color() },
+    uOutfit: { value: new THREE.Color() },
+    uOn: { value: new THREE.Vector3(0, 0, 0) }, // skin, hair, outfit enabled
+    uRef: { value: new THREE.Vector3(ref.skin, ref.hair, ref.outfit) },
+  };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vLookH;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvLookH = position.${axis};`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vLookH; uniform float uMin; uniform float uMax; uniform vec3 uSkin; uniform vec3 uHair; uniform vec3 uOutfit; uniform vec3 uOn; uniform vec3 uRef;")
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        {
+          vec3 c = diffuseColor.rgb;
+          float h = clamp((vLookH - uMin) / max(1e-4, uMax - uMin), 0.0, 1.0);
+          float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+          float sat = mx > 1e-4 ? (mx - mn) / mx : 0.0;
+          float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          bool skin = c.r > c.g * 1.12 && c.g >= c.b * 0.95 && sat > 0.22 && sat < 0.92 && lum > uRef.x * 0.25;
+          if (skin && uOn.x > 0.5) {
+            diffuseColor.rgb = clamp(uSkin * (lum / uRef.x), 0.0, 1.0);
+          } else if (h > 0.875 && lum < 0.16 && uOn.y > 0.5) {
+            diffuseColor.rgb = clamp(uHair * clamp(lum / uRef.y, 0.35, 2.2), 0.0, 1.0);
+          } else if (h > 0.5 && h < 0.83 && uOn.z > 0.5) {
+            diffuseColor.rgb = clamp(uOutfit * clamp(lum / uRef.z, 0.25, 1.9), 0.0, 1.0);
+          }
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => `look-${axis}`;
+  return {
+    mat,
+    set(c: Customization) {
+      const sk = lookHex("skin", c.skin), hr = lookHex("hair", c.hair), of = lookHex("outfit", c.outfit);
+      if (sk) u.uSkin.value.set(sk);
+      if (hr) u.uHair.value.set(hr);
+      if (of) u.uOutfit.value.set(of);
+      u.uOn.value.set(sk ? 1 : 0, hr ? 1 : 0, of ? 1 : 0);
+    },
+  };
+}
 
 const WALK_STRIDE = 1.35; // metres covered per walk-clip cycle at timeScale 1
 
@@ -89,7 +158,9 @@ export class Character {
   private jog = 0;
   private jogPhase = 0;
 
-  constructor(model: THREE.Object3D, clips: THREE.AnimationClip[], readonly playerId: string, public customization: Customization, scale: number, isLocal: boolean) {
+  private looks: { set(c: Customization): void }[] = [];
+
+  constructor(model: THREE.Object3D, clips: THREE.AnimationClip[], readonly playerId: string, public customization: Customization, scale: number, isLocal: boolean, lookRef: LookRef = BODY_MODELS.classic.look) {
     const body = SkeletonUtils.clone(model);
     body.scale.setScalar(scale);
     body.traverse((o) => {
@@ -98,6 +169,12 @@ export class Character {
         m.castShadow = true;
         m.receiveShadow = true;
         m.frustumCulled = false;
+        if (!Array.isArray(m.material)) {
+          const lk = lookMaterial(m.material, m.geometry, lookRef);
+          m.material = lk.mat;
+          m.userData.ownMats = true; // already a private copy (away-dimming may change it freely)
+          this.looks.push(lk);
+        }
       }
       if (o.name === "head") this.head = o;
     });
@@ -111,6 +188,10 @@ export class Character {
       new THREE.RingGeometry(0.32, 0.4, 40),
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity: isLocal ? 0.55 : 0.4, depthWrite: false, toneMapped: false }),
     );
+    // realism: a soft contact shadow under the feet on every tier (low has no shadow maps at all)
+    const blob = contactShadow(0.75, 0.75, 0.5);
+    blob.position.y = 0.008;
+    this.root.add(blob);
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = 0.012;
     this.root.add(this.ring);
@@ -135,6 +216,7 @@ export class Character {
 
   setCustomization(c: Customization, isLocal = false): void {
     this.customization = c;
+    for (const l of this.looks) l.set(c);
     this.labelEl.textContent = isLocal ? `${c.name} (you)` : c.name;
     this.labelEl.style.setProperty("--pc", colorHex(c.color));
     (this.ring.material as THREE.MeshBasicMaterial).color.set(colorHex(c.color));
@@ -239,7 +321,7 @@ export class Character {
 export async function createCharacter(assets: Assets, playerId: string, c: Customization, isLocal: boolean): Promise<Character> {
   const spec = BODY_MODELS[c.body] ?? BODY_MODELS.classic;
   const gltf = await assets.model(spec.path);
-  return new Character(gltf.scene, gltf.animations, playerId, c, spec.scale, isLocal);
+  return new Character(gltf.scene, gltf.animations, playerId, c, spec.scale, isLocal, spec.look);
 }
 
 export { PoseBuffer } from "./pose-buffer";

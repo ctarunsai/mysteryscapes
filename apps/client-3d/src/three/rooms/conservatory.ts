@@ -377,6 +377,7 @@ export async function buildConservatory(ctx: BuildCtx): Promise<BuiltRoom> {
     interactables: P.interactables,
     colliders: P.colliders,
     bounds: { kind: "rect", minX: -W / 2 + 0.2, maxX: W / 2 - 0.2, minZ: -D / 2 + 0.2, maxZ: D / 2 - 0.2 },
+    shell: { kind: "rect", minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 },
     cameraBounds: { kind: "rect", minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 + 2.6 },
     cutaways: [{ plane: new THREE.Plane(new THREE.Vector3(0, 0, -1), D / 2 - 0.05), objects: [walls[1]] }],
     ceiling: H,

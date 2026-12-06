@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
@@ -116,6 +115,9 @@ export class Engine {
     const dpr = window.devicePixelRatio || 1;
     this.renderer.setPixelRatio(q === "high" ? Math.min(dpr, 2) : q === "medium" ? Math.min(dpr, 1.5) : Math.min(dpr, 1));
     this.renderer.shadowMap.enabled = q !== "low";
+    // soft, filtered shadow edges on medium/high (low has no shadow maps; it gets contact shadows instead)
+    this.renderer.shadowMap.type = q === "low" ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.canvas.dataset.quality = q;
     this.scene.traverse((o) => {
       const l = o as THREE.Light & { shadow?: THREE.LightShadow };
       if (l.isLight && l.shadow && l.castShadow) {
@@ -138,19 +140,19 @@ export class Engine {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 0 });
     const composer = new EffectComposer(this.renderer, rt);
-    if (this.quality === "high") {
-      const ao = new N8AOPass(this.scene, this.camera, size.x, size.y);
-      ao.configuration.aoRadius = 0.6;
-      ao.configuration.distanceFalloff = 0.6;
-      ao.configuration.intensity = 2.2;
-      ao.configuration.halfRes = true;
-      ao.configuration.gammaCorrection = false;
-      composer.addPass(ao);
-      this.ao = ao;
-    } else {
-      composer.addPass(new RenderPass(this.scene, this.camera));
-    }
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.35, 0.6, 0.92);
+    // Screen-space AO approximates baked AO in the corners and under furniture: full quality on high,
+    // a half-resolution, low-sample version on medium (about 1-2 ms on a laptop iGPU).
+    const ao = new N8AOPass(this.scene, this.camera, size.x, size.y);
+    ao.configuration.aoRadius = this.quality === "high" ? 0.6 : 0.5;
+    ao.configuration.distanceFalloff = 0.6;
+    ao.configuration.intensity = this.quality === "high" ? 2.2 : 1.8;
+    ao.configuration.halfRes = true;
+    ao.configuration.gammaCorrection = false;
+    ao.setQualityMode(this.quality === "high" ? "Medium" : "Performance");
+    composer.addPass(ao);
+    this.ao = ao;
+    // bloom only catches the brightest pixels: lamp flames, bulbs, the fire, moonlit glass
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), this.quality === "high" ? 0.45 : 0.38, 0.55, 0.88);
     composer.addPass(this.bloom);
     this.film = new ShaderPass(FilmShader);
     composer.addPass(this.film);
