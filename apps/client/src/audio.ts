@@ -4,12 +4,25 @@
  */
 const MUTE_KEY = "mysteryscapes.muted.v1";
 
-type Ambience = "study" | "lighthouse" | null;
+type Ambience = "study" | "lighthouse" | "conservatory" | null;
+
+/** Per-room chord progressions for the procedural score (MIDI note numbers). */
+const SCORES: Record<Exclude<Ambience, null>, { chords: number[][]; bell: number[] }> = {
+  study: { chords: [[50, 57, 62, 65], [46, 53, 58, 62], [48, 55, 60, 64], [45, 52, 57, 60]], bell: [74, 77, 81, 79, 76, 72] },
+  lighthouse: { chords: [[45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59], [40, 47, 52, 55]], bell: [69, 72, 76, 74, 71, 67] },
+  conservatory: { chords: [[53, 60, 64, 69], [50, 57, 62, 65], [55, 62, 67, 71], [52, 59, 64, 67]], bell: [76, 79, 84, 81, 77, 72] },
+};
+const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private ambBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private musicTimer = 0;
+  private musicStep = 0;
+  /** 0..1 background music level (settings). */
+  music = 0.45;
   private ambNodes: AudioNode[] = [];
   private ambTimers: number[] = [];
   private noiseBuf: AudioBuffer | null = null;
@@ -41,6 +54,9 @@ class AudioEngine {
     this.ambBus = this.ctx.createGain();
     this.ambBus.gain.value = 0.55;
     this.ambBus.connect(this.master);
+    this.musicBus = this.ctx.createGain();
+    this.musicBus.gain.value = this.music * 0.5;
+    this.musicBus.connect(this.master);
     const len = this.ctx.sampleRate * 2;
     this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
@@ -57,6 +73,11 @@ class AudioEngine {
   setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.gainValue(), this.ctx.currentTime, 0.05);
+  }
+
+  setMusic(v: number): void {
+    this.music = Math.max(0, Math.min(1, v));
+    if (this.musicBus && this.ctx) this.musicBus.gain.setTargetAtTime(this.music * 0.5, this.ctx.currentTime, 0.2);
   }
 
   toggleMute(): void {
@@ -81,6 +102,131 @@ class AudioEngine {
     this.current = a;
     if (a === "study") this.study();
     else if (a === "lighthouse") this.lighthouse();
+    else if (a === "conservatory") this.conservatory();
+    if (a) this.startMusic(a);
+  }
+
+  /* ---- procedural score: a slow pad progression with sparse music-box notes (no files, nothing to license) ---- */
+  private startMusic(a: Exclude<Ambience, null>): void {
+    this.stopMusic();
+    const score = SCORES[a];
+    this.musicStep = 0;
+    const bar = () => {
+      if (!this.ctx || !this.musicBus || this.current !== a) return;
+      const chord = score.chords[this.musicStep % score.chords.length];
+      const t = this.ctx.currentTime;
+      for (const n of chord) this.padVoice(mtof(n), t, 7.6);
+      // two or three gentle bell notes per bar
+      const notes = 2 + (this.musicStep % 2);
+      for (let i = 0; i < notes; i++) {
+        const m = score.bell[(this.musicStep * 3 + i * 2) % score.bell.length];
+        this.bellVoice(mtof(m), t + 1.2 + i * 2.1 + Math.random() * 0.3);
+      }
+      this.musicStep++;
+      this.musicTimer = window.setTimeout(bar, 8000);
+    };
+    this.musicTimer = window.setTimeout(bar, 600);
+  }
+
+  private stopMusic(): void {
+    window.clearTimeout(this.musicTimer);
+    this.musicTimer = 0;
+  }
+
+  private padVoice(freq: number, t: number, dur: number): void {
+    const ctx = this.ctx!;
+    const o1 = ctx.createOscillator();
+    const o2 = ctx.createOscillator();
+    o1.type = "sine";
+    o2.type = "triangle";
+    o1.frequency.value = freq;
+    o2.frequency.value = freq * 1.003;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 900;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.035, t + 2.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o1.connect(lp);
+    o2.connect(lp);
+    lp.connect(g).connect(this.musicBus!);
+    o1.start(t);
+    o2.start(t);
+    o1.stop(t + dur + 0.1);
+    o2.stop(t + dur + 0.1);
+  }
+
+  private bellVoice(freq: number, t: number): void {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    const o2 = ctx.createOscillator();
+    o.type = "sine";
+    o2.type = "sine";
+    o.frequency.value = freq;
+    o2.frequency.value = freq * 2.76; // inharmonic partial: music-box / celesta colour
+    const g = ctx.createGain();
+    const g2 = ctx.createGain();
+    g.gain.setValueAtTime(0.05, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+    g2.gain.setValueAtTime(0.012, t);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    o.connect(g).connect(this.musicBus!);
+    o2.connect(g2).connect(this.musicBus!);
+    o.start(t);
+    o2.start(t);
+    o.stop(t + 2.3);
+    o2.stop(t + 0.7);
+  }
+
+  /** Glasshouse at night: soft rain on glass, a trickling fountain, distant crickets. */
+  private conservatory(): void {
+    const ctx = this.ctx!;
+    const rain = this.noise();
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 5200;
+    bp.Q.value = 0.6;
+    const rg = ctx.createGain();
+    rg.gain.value = 0.035;
+    rain.connect(bp).connect(rg).connect(this.ambBus!);
+    rain.start();
+    const water = this.noise();
+    const wl = ctx.createBiquadFilter();
+    wl.type = "bandpass";
+    wl.frequency.value = 900;
+    wl.Q.value = 1.4;
+    const wg = ctx.createGain();
+    wg.gain.value = 0.05;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.7;
+    const lg = ctx.createGain();
+    lg.gain.value = 300;
+    lfo.connect(lg).connect(wl.frequency);
+    water.connect(wl).connect(wg).connect(this.ambBus!);
+    water.start();
+    lfo.start();
+    this.ambNodes.push(rain, bp, rg, water, wl, wg, lfo, lg);
+    this.loopTimer(() => this.cricket(), 1400, 4200);
+  }
+
+  private cricket(): void {
+    const ctx = this.ctx!;
+    const t0 = ctx.currentTime;
+    const f = 4200 + Math.random() * 600;
+    for (let i = 0; i < 3; i++) {
+      const o = ctx.createOscillator();
+      o.type = "sine";
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      const t = t0 + i * 0.07;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.012, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+      o.connect(g).connect(this.ambBus!);
+      o.start(t);
+      o.stop(t + 0.06);
+    }
   }
 
   private stopAmbience(): void {
@@ -96,6 +242,7 @@ class AudioEngine {
     this.ambTimers.forEach((t) => window.clearTimeout(t));
     this.ambTimers = [];
     this.current = null;
+    this.stopMusic();
   }
 
   private loopTimer(fn: () => void, minMs: number, maxMs: number): void {
@@ -281,6 +428,15 @@ class AudioEngine {
   wrong(): void {
     this.thud(220, 0.4, 0.18);
     this.blip(150, 0.25, "sawtooth", 0.04, 0.8);
+  }
+  /** Clue found: a short rising sparkle. */
+  sparkle(): void {
+    [1320, 1760, 2340].forEach((f, i) => window.setTimeout(() => this.blip(f, 0.25, "sine", 0.05), i * 70));
+  }
+  /** Escaped: a little major fanfare. */
+  fanfare(): void {
+    [523, 659, 784, 1047].forEach((f, i) => window.setTimeout(() => this.blip(f, 0.5, "triangle", 0.11), i * 140));
+    window.setTimeout(() => this.blip(1568, 0.9, "sine", 0.07), 620);
   }
   chime(): void {
     this.blip(880, 0.5, "sine", 0.08);

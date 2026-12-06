@@ -41,7 +41,7 @@ export interface RoomLayout {
   /** Flickering light sources (fire, lamps) for the "alive" feel. */
   lights: { x: number; y: number; r: number; color: number }[];
   moods: LightMood[];
-  ambience: "study" | "lighthouse";
+  ambience: "study" | "lighthouse" | "conservatory";
 }
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -132,6 +132,49 @@ export const LAYOUTS: Record<RoomId, RoomLayout> = {
     ],
     ambience: "lighthouse",
   },
+  conservatory: {
+    background: "/assets/rooms/conservatory.webp",
+    hotspots: {
+      palm: [[0, 110], [110, 100], [220, 170], [200, 300], [165, 412], [92, 412], [80, 300], [0, 260]],
+      statue: [[8, 268], [70, 268], [94, 330], [92, 412], [8, 412]],
+      birdcage: [[230, 80], [276, 80], [288, 120], [286, 206], [216, 206], [216, 120]],
+      seed_tray: rect(170, 250, 403, 375),
+      door: [[414, 360], [414, 140], [440, 100], [482, 84], [524, 100], [552, 140], [552, 360]],
+      dye_bench: rect(558, 232, 708, 360),
+      tool_locker: rect(706, 122, 836, 348),
+      orchid_shelf: rect(800, 126, 960, 290),
+      herbarium: [[784, 296], [940, 288], [948, 360], [900, 440], [800, 440]],
+      fountain: [[226, 388], [412, 388], [412, 470], [226, 470]],
+      wicker_chair: [[650, 306], [780, 306], [780, 460], [650, 460]],
+      flower_pots: rect(778, 398, 846, 498),
+      watering_can: rect(822, 418, 952, 530),
+      ferns: [[0, 380], [80, 375], [170, 420], [170, 540], [0, 540]],
+    },
+    occluders: [
+      { poly: [[224, 386], [414, 386], [414, 472], [224, 472]], baseline: 470 },
+      { poly: [[648, 304], [782, 304], [782, 462], [648, 462]], baseline: 460 },
+      { poly: rect(776, 396, 960, 534), baseline: 532 },
+      { poly: [[0, 378], [82, 373], [172, 418], [172, 540], [0, 540]], baseline: 540 },
+    ],
+    closeups: {
+      seed_tray: { image: "/assets/closeups/seed-tray.webp" },
+      dye_bench: { image: "/assets/closeups/dye-bench.webp" },
+      tool_locker: { image: "/assets/closeups/tool-locker.webp" },
+      herbarium: { image: "/assets/closeups/herbarium.webp" },
+      orchid_shelf: { image: "/assets/closeups/orchid-shelf.webp" },
+    },
+    lights: [
+      { x: 676, y: 250, r: 70, color: 0xffb35a },
+      { x: 251, y: 150, r: 45, color: 0xffc06a },
+      { x: 500, y: 40, r: 110, color: 0xb8d8ff },
+    ],
+    moods: [
+      { id: "moon", name: "Full moon", brightness: 1.04, saturation: 1.0, hue: 0, vignette: 0.26, mist: true, flicker: 0.06 },
+      { id: "drizzle", name: "Midnight drizzle", brightness: 0.94, saturation: 0.9, hue: -6, vignette: 0.34, mist: true, dust: true, flicker: 0.1 },
+      { id: "glow", name: "Lantern glow", brightness: 1.0, saturation: 1.1, hue: 6, vignette: 0.3, dust: true, flicker: 0.12 },
+    ],
+    ambience: "conservatory",
+  },
 };
 
 /** Deterministic pick from the (public) run id so every player sees the same mood. */
@@ -159,4 +202,12 @@ export const EMPTY_LINES: Record<string, string[]> = {
   anchor: ["Cold iron, flaking rust. Nothing for you.", "Barnacles, not clues."],
   crate: ["Candles and lamp oil. Nothing for you.", "Straw packing and a dented tin."],
   ropes: ["Heavy coils of wet rope. Nothing for you.", "You uncoil a length of rope. Nothing hidden."],
+  palm: ["Broad fronds and a spider's web. Nothing for you.", "You part the palm leaves. Only moonlight."],
+  statue: ["The cherub smiles, keeping its secrets. Nothing for you.", "Moss on cold stone, no note."],
+  birdcage: ["An empty perch and a single feather. Nothing for you.", "The little door creaks. Nothing inside for you."],
+  fountain: ["Cool water and a few coins. Nothing for you.", "Ripples in the moonlight. No clue in the basin."],
+  wicker_chair: ["A folded blanket smelling of lavender. Nothing for you.", "The wicker creaks. Nothing tucked away."],
+  flower_pots: ["Dry soil and an earthworm. Nothing for you.", "Stacked pots, all empty."],
+  watering_can: ["Half full of rainwater. Nothing for you.", "You tip it gently. Just water."],
+  ferns: ["Damp fronds brush your hand. Nothing for you.", "Only ferns and the smell of earth."],
 };

@@ -105,6 +105,15 @@ export async function enterAnswer(page, pub, answer) {
   } else if (t === "order") {
     await page.click("[data-testid=clear-answer]");
     for (const item of answer.split(",")) await page.click(`[data-testid=item-${item.replace(/\W+/g, "_")}]`);
+  } else if (t === "grid") {
+    await page.click("[data-testid=clear-answer]");
+    for (const rc of answer.split(",")) {
+      const [r, c] = rc.split(":");
+      await page.click(`[data-testid=cell-${r}-${c}]`);
+    }
+  } else if (t === "colors") {
+    await page.click("[data-testid=clear-answer]");
+    for (const name of answer.split(",")) await page.click(`[data-testid=dye-${name}]`);
   }
   await page.click("[data-testid=submit-answer]");
 }

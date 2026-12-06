@@ -17,6 +17,11 @@ export function tutorialSeen(): boolean {
   }
 }
 
+/** The server profile says the tutorial was done on another device. */
+export function adoptTutorialSeen(): void {
+  markSeen();
+}
+
 function markSeen(): void {
   try {
     localStorage.setItem(KEY, "done");
@@ -29,6 +34,9 @@ export class Coach {
   readonly el = h("div", { class: "coach", testid: "coach", role: "dialog", "aria-live": "polite", hidden: true });
   private i = 0;
   private waitingForClue = false;
+
+  /** Called once when the tutorial is finished or skipped (the app saves it on the server profile). */
+  onDone: () => void = () => {};
 
   constructor(private touch: boolean) {}
 
@@ -69,6 +77,7 @@ export class Coach {
     this.el.hidden = true;
     this.waitingForClue = false;
     markSeen();
+    this.onDone();
   }
 
   private paint(): void {
