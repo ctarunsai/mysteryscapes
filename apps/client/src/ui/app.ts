@@ -297,6 +297,8 @@ export class App {
     clear(this.root);
     this.root.className = `app screen-${s}`;
     document.body.dataset.screen = s;
+    window.scrollTo(0, 0); // new screen starts at the top (matters on phones, where the lobby scrolls)
+    this.clueSig = this.hintSig = "\u0000";
     if (s !== "playing") {
       this.closeCloseup(false);
       this.game?.destroy(true);

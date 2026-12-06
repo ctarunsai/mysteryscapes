@@ -9,8 +9,8 @@
  */
 import { chromium } from "playwright";
 import { join } from "node:path";
-import { getRoom } from "../packages/game-core/src/index.ts";
-import { root, log, sleep, stats, check, startServer, view, waitView, shot, clickCanvasObject, setShotDir, playRoom } from "./lib.mjs";
+import { deduceAnswer, getRoom } from "../packages/game-core/src/index.ts";
+import { root, log, sleep, stats, check, startServer, view, waitView, shot, clickCanvasObject, setShotDir, playRoom, collectFacts } from "./lib.mjs";
 
 setShotDir(process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots"));
 const SHOTS = process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots");
@@ -71,18 +71,26 @@ async function main() {
     const team1 = [host, p2, p3];
     const result1 = await playRoom(team1, "study", "Room 1", {
       0: async () => {
-        // wrong guess costs time
-        await p2.click("[data-testid=submit-answer]").catch(() => {});
+        // wrong guess costs time (build a guess that is guaranteed to differ from the real answer)
         const pub = (await view(p2)).run.current;
-        const wrong = pub.input.type === "digits" ? "0000" : pub.input.type === "word" ? "WRONG" : null;
-        if (wrong) {
-          await (pub.input.type === "digits" ? p2.fill("[data-testid=answer-digits]", wrong) : p2.fill("[data-testid=answer-word]", wrong));
-          await p2.click("[data-testid=submit-answer]");
+        const right = deduceAnswer(pub, await collectFacts(team1));
+        const t = pub.input.type;
+        if (t === "digits" || t === "word") {
+          let wrong = t === "digits" ? "0".repeat(pub.input.length) : "WRONG";
+          if (wrong === right) wrong = t === "digits" ? "1".repeat(pub.input.length) : "WRONGER";
+          await p2.fill(t === "digits" ? "[data-testid=answer-digits]" : "[data-testid=answer-word]", wrong);
+        } else if (t === "symbols") {
+          let k = 0;
+          if (pub.input.palette[0].repeat(pub.input.length) === right) k = 1;
+          await p2.click("[data-testid=clear-answer]");
+          for (let n = 0; n < pub.input.length; n++) await p2.click(`[data-testid=glyph-${k}]`);
         } else {
-          if (pub.input.type === "symbols") for (let k = 0; k < pub.input.length; k++) await p2.click(`[data-testid=glyph-${k}]`);
-          else for (const it of [...pub.input.items].reverse()) await p2.click(`[data-testid=item-${it.replace(/\W+/g, "_")}]`);
-          await p2.click("[data-testid=submit-answer]");
+          let items = [...pub.input.items].reverse();
+          if (items.join(",") === right) items = [...items.slice(1), items[0]];
+          await p2.click("[data-testid=clear-answer]");
+          for (const it of items) await p2.click(`[data-testid=item-${it.replace(/\W+/g, "_")}]`);
         }
+        await p2.click("[data-testid=submit-answer]");
         const v = await waitView(host, (v) => v.run.wrongGuesses >= 1, "wrong guess registered", 5000).catch(() => null);
         check(!!v, "a wrong guess is shared with the team (+15s penalty)");
         await sleep(900);

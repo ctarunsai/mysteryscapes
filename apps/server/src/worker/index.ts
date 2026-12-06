@@ -5,25 +5,19 @@
 import { DurableObject } from "cloudflare:workers";
 import { applyPurchase, type Profile, type ProfileStore, type PurchaseResult, type RoomState, type RunRecord } from "@mysteryscapes/game-core";
 import { RoomSession, isRoomCode, makeRoomCode, type Conn } from "../session";
-import { corsOrigin, originAllowed, parseAllowedOrigins, roomCreationLimiters, takeAll } from "../security";
+import { corsHeaders, isOriginAllowed, parseAllowList } from "../origin";
+import { roomCreationLimiters, takeAll } from "../security";
 
 export interface Env {
   ROOMS: DurableObjectNamespace<RoomDO>;
   PROFILES: DurableObjectNamespace<ProfileDO>;
-  ALLOWED_ORIGIN?: string; // e.g. https://mysteryscapes.pages.dev (comma-separated list ok); "*" if unset
+  ALLOWED_ORIGIN?: string; // comma-separated, e.g. "https://mysteryscapes.pages.dev,https://*.mysteryscapes.pages.dev"; "*" if unset
   /** Optional Cloudflare Rate Limiting binding ([[ratelimits]] in wrangler.toml). Falls back to in-memory limits. */
   ROOM_CREATE_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }
 
 // Per-isolate fallback limiter (best effort; the RL binding is global).
 const createLimit = roomCreationLimiters();
-
-const cors = (env: Env, reqOrigin: string | null) => ({
-  "Access-Control-Allow-Origin": corsOrigin(parseAllowedOrigins(env.ALLOWED_ORIGIN), reqOrigin),
-  Vary: "Origin",
-  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
-});
 
 const randomHex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const randomFloat = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -217,33 +211,33 @@ export class RoomDO extends DurableObject<Env> {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
-    const reqOrigin = req.headers.get("Origin");
-    const allowed = parseAllowedOrigins(env.ALLOWED_ORIGIN);
-    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(env, reqOrigin) });
-    if (url.pathname === "/api/health") return Response.json({ ok: true }, { headers: cors(env, reqOrigin) });
+    const allow = parseAllowList(env.ALLOWED_ORIGIN);
+    const origin = req.headers.get("Origin");
+    const cors = corsHeaders(origin, allow);
+    if (origin && !isOriginAllowed(origin, allow)) return new Response("Origin not allowed", { status: 403, headers: cors });
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    if (url.pathname === "/api/health") return Response.json({ ok: true }, { headers: cors });
     if (url.pathname === "/api/rooms" && req.method === "POST") {
-      if (reqOrigin && !originAllowed(allowed, reqOrigin, url.origin)) return Response.json({ error: "origin not allowed" }, { status: 403, headers: cors(env, reqOrigin) });
       const ip = req.headers.get("CF-Connecting-IP") ?? "unknown";
       const local = takeAll(createLimit, ip, Date.now());
       const global = env.ROOM_CREATE_LIMITER ? await env.ROOM_CREATE_LIMITER.limit({ key: ip }) : { success: true };
       if (!local.ok || !global.success)
-        return Response.json({ error: "Too many rooms created. Please wait a moment." }, { status: 429, headers: { ...cors(env, reqOrigin), "Retry-After": String(local.retryAfter || 60) } });
+        return Response.json({ error: "Too many rooms created. Please wait a moment." }, { status: 429, headers: { ...cors, "Retry-After": String(local.retryAfter || 60) } });
       for (let i = 0; i < 5; i++) {
         const code = makeRoomCode(() => crypto.getRandomValues(new Uint8Array(1))[0]);
         const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
         const r = await stub.fetch(`https://room/init?code=${code}`);
-        if (r.ok) return Response.json({ roomCode: code }, { status: 201, headers: cors(env, reqOrigin) });
+        if (r.ok) return Response.json({ roomCode: code }, { status: 201, headers: cors });
       }
-      return Response.json({ error: "try again" }, { status: 503, headers: cors(env, reqOrigin) });
+      return Response.json({ error: "try again" }, { status: 503, headers: cors });
     }
     const info = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{5})$/);
     if (info && isRoomCode(info[1])) {
       const r = await env.ROOMS.get(env.ROOMS.idFromName(info[1])).fetch("https://room/info");
-      return new Response(r.body, { status: r.status, headers: { ...cors(env, reqOrigin), "Content-Type": "application/json" } });
+      return new Response(r.body, { status: r.status, headers: { ...cors, "Content-Type": "application/json" } });
     }
     const ws = url.pathname.match(/^\/ws\/([A-Z0-9]{5})$/);
-    if (ws && !originAllowed(allowed, reqOrigin, url.origin)) return new Response("origin not allowed", { status: 403 });
     if (ws && isRoomCode(ws[1])) return env.ROOMS.get(env.ROOMS.idFromName(ws[1])).fetch(req);
-    return new Response("Mysteryscapes API", { headers: cors(env, reqOrigin) });
+    return new Response("Mysteryscapes API", { headers: cors });
   },
 };
