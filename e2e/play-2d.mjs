@@ -26,7 +26,7 @@ async function closeCloseup(page) {
 
 async function searchAllSpots(page, roomId) {
   for (const o of getRoom(roomId).objects.filter((x) => x.kind === "hiding")) {
-    await page.click(`[data-testid=search-${o.id}]`, { force: true });
+    await page.$eval(`[data-testid=search-${o.id}]`, (el) => el.click());
     await closeupOpen(page, o.id);
     await closeCloseup(page);
   }
@@ -117,7 +117,7 @@ async function playRoom2d(pages, roomId, tag) {
       const v2 = await view(p2);
       const clue = v2.myClues[0];
       if (clue) {
-        await p2.click(`[data-testid=search-${clue.objectId}]`, { force: true });
+        await p2.$eval(`[data-testid=search-${clue.objectId}]`, (el) => el.click());
         await closeupOpen(p2, clue.objectId);
         const txt = await p2.textContent("[data-testid=closeup-clue]");
         check(txt.includes(clue.text.slice(0, 12)), `${tag}: clue text is readable in the close-up (“${clue.text}”)`);
