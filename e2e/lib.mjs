@@ -1,0 +1,144 @@
+/** Shared helpers for the browser play-through tests. */
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { deduceAnswer, getRoom, WORLD } from "../packages/game-core/src/index.ts";
+
+export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+export let SHOTS = process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots");
+mkdirSync(SHOTS, { recursive: true });
+export const log = (...a) => console.log(`[e2e ${new Date().toISOString().slice(11, 19)}]`, ...a);
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const stats = { failures: 0 };
+export function check(cond, msg) {
+  if (cond) log("  ✔", msg);
+  else {
+    stats.failures++;
+    log("  ✘ FAIL:", msg);
+  }
+}
+
+export async function startServer() {
+  if (process.env.BASE_URL) return { base: process.env.BASE_URL.replace(/\/$/, ""), stop: () => {} };
+  const port = 18000 + Math.floor(Math.random() * 1000);
+  const proc = spawn(process.execPath, [join(root, "apps/server/dist/server.mjs")], {
+    env: { ...process.env, PORT: String(port), DATA_DIR: mkdtempSync(join(tmpdir(), "ms-e2e-")) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  proc.stderr.on("data", (d) => process.stderr.write(d));
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 50; i++) {
+    try {
+      if ((await fetch(`${base}/api/health`)).ok) break;
+    } catch {
+      /* not up yet */
+    }
+    await sleep(200);
+  }
+  return { base, stop: () => proc.kill() };
+}
+
+export const view = (page) => page.evaluate(() => window.__mysteryscapes?.view ?? null);
+export async function waitView(page, pred, what, timeout = 15000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const v = await view(page);
+    if (v && pred(v)) return v;
+    await sleep(100);
+  }
+  throw new Error(`timeout waiting for ${what}`);
+}
+export const shot = async (page, name) => {
+  const path = join(SHOTS, name);
+  await page.screenshot({ path });
+  log("  📸", path);
+};
+
+/** Click a room object on the Phaser canvas by its world coordinates (proves canvas input works). */
+export async function clickCanvasObject(page, roomId, objectId, opts = {}) {
+  const o = getRoom(roomId).objects.find((x) => x.id === objectId);
+  const box = await page.locator("[data-testid=stage] canvas").boundingBox();
+  const s = box.width / WORLD.width;
+  await page.mouse.click(box.x + o.x * s, box.y + o.y * s, opts);
+}
+
+export async function enterAnswer(page, pub, answer) {
+  const t = pub.input.type;
+  if (t === "digits") await page.fill("[data-testid=answer-digits]", answer);
+  else if (t === "word") {
+    await page.fill("[data-testid=answer-word]", answer);
+  } else if (t === "symbols") {
+    await page.click("[data-testid=clear-answer]");
+    for (const ch of [...answer]) await page.click(`[data-testid=glyph-${pub.input.palette.indexOf(ch)}]`);
+  } else if (t === "order") {
+    await page.click("[data-testid=clear-answer]");
+    for (const item of answer.split(",")) await page.click(`[data-testid=item-${item.replace(/\W+/g, "_")}]`);
+  }
+  await page.click("[data-testid=submit-answer]");
+}
+
+export async function searchAll(page, roomId, useCanvasFor = null) {
+  for (const o of getRoom(roomId).objects.filter((x) => x.kind === "hiding")) {
+    if (o.id === useCanvasFor) await clickCanvasObject(page, roomId, o.id);
+    else await page.click(`[data-testid=search-${o.id}]`);
+    await sleep(60);
+  }
+}
+
+export async function collectFacts(pages) {
+  const all = [];
+  for (const p of pages) all.push(...(await p.$$eval("[data-testid=clue]", (els) => els.map((e) => JSON.parse(e.dataset.fact)))));
+  return all;
+}
+
+
+export function setShotDir(dir) {
+  SHOTS = dir;
+  mkdirSync(SHOTS, { recursive: true });
+}
+
+export async function assertNoInterstitial(pages, when) {
+  for (const p of pages) if ((await p.locator("[data-testid=ad-overlay-interstitial]").count()) > 0) check(false, `no interstitial during ${when}`);
+}
+
+export async function playRoom(pages, roomId, label, extras = {}, onAnswer = null) {
+  const [host] = pages;
+  for (const p of pages) await waitView(p, (v) => v.phase === "playing" && v.run?.roomId === roomId, `${label} playing`);
+  check(true, `${label}: all ${pages.length} players are in the shared room (${roomId})`);
+  for (let i = 0; i < 3; i++) {
+    const v0 = await waitView(host, (v) => v.run?.puzzleIndex === i, `puzzle ${i}`);
+    const pub = v0.run.current;
+    log(`${label} lock ${i + 1}/3: ${pub.kind} (“${pub.title}”)`);
+    for (const [idx, p] of pages.entries()) await searchAll(p, roomId, idx === 1 && i === 0 ? getRoom(roomId).objects.find((o) => o.kind === "hiding").id : null);
+    for (const p of pages) await waitView(p, (v) => v.run.searched.filter((s) => s.by.length === pages.length).length === getRoom(roomId).objects.filter((o) => o.kind === "hiding").length, "all searched");
+    await sleep(200);
+    // Private clues differ per player (each sees only their own)
+    const perPlayer = [];
+    for (const p of pages) perPlayer.push(await p.$$eval("[data-testid=clue]", (els) => els.map((e) => e.textContent)));
+    const holders = perPlayer.filter((c) => c.length > 0).length;
+    check(holders >= 2, `${label} lock ${i + 1}: clues are split across ${holders} players`);
+    const flat = perPlayer.flat();
+    check(new Set(flat).size === flat.length, `${label} lock ${i + 1}: no clue is shown to two players`);
+    if (extras[i]) await extras[i](pub, perPlayer);
+    const facts = await collectFacts(pages);
+    const answer = deduceAnswer(pub, facts);
+    check(!!answer, `${label} lock ${i + 1}: pooling everyone's clues gives a unique answer`);
+    const solo = pages.length > 0 ? perPlayer.map((_, k) => k) : [];
+    for (const k of solo) {
+      const mine = await pages[k].$$eval("[data-testid=clue]", (els) => els.map((e) => JSON.parse(e.dataset.fact)));
+      if (deduceAnswer(pub, mine)) check(false, `${label} lock ${i + 1}: player ${k} could solve alone`);
+    }
+    await assertNoInterstitial(pages, `${label} lock ${i + 1}`);
+    if (onAnswer) onAnswer(pub, answer, Date.now());
+    const submitter = pages[i % pages.length];
+    await enterAnswer(submitter, pub, answer);
+    if (i < 2) await waitView(host, (v) => v.run?.puzzleIndex === i + 1, "advance");
+  }
+  for (const p of pages) await waitView(p, (v) => v.phase === "results", `${label} results`);
+  const v = await view(host);
+  check(v.result.escaped && v.result.coins > 0, `${label}: escaped with ${v.result.stars}★, score ${v.result.score}, +${v.result.coins} coins`);
+  return v.result;
+}
+

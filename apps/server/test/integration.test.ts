@@ -174,16 +174,21 @@ describe("realtime extras", () => {
     const objectId = getRoom(a.view!.run!.roomId).objects[0].id;
     c.send({ type: "ping", objectId });
     await a.wait((m) => m.type === "event" && m.event.e === "ping" && m.event.objectId === objectId);
-    // inspect everything with A; B and C must never receive A's clue texts
-    for (const o of getRoom(a.view!.run!.roomId).objects) {
-      a.send({ type: "inspect", objectId: o.id });
-      await a.wait((m) => m.type === "event" && m.event.e === "inspect" && m.event.objectId === o.id);
+    // everyone searches everything; nobody may ever receive another player's clue texts
+    const objs = getRoom(a.view!.run!.roomId).objects.filter((o) => o.kind === "hiding");
+    for (const x of [a, b, c]) {
+      for (const o of objs) {
+        x.send({ type: "inspect", objectId: o.id });
+        await x.wait((m) => m.type === "event" && m.event.e === "inspect" && m.event.objectId === o.id);
+      }
     }
-    await new Promise((r) => setTimeout(r, 100));
-    expect(a.view!.myClues.length).toBeGreaterThan(0);
-    for (const clue of a.view!.myClues) {
-      expect(b.frames.join()).not.toContain(clue.text);
-      expect(c.frames.join()).not.toContain(clue.text);
+    await Promise.all([a, b, c].map((x) => x.waitView((v) => v.run!.searched.every((s) => s.by.length === 3) && v.run!.searched.length === objs.length)));
+    const holders = [a, b, c].filter((x) => x.view!.myClues.length > 0);
+    expect(holders.length).toBeGreaterThanOrEqual(2);
+    for (const x of [a, b, c]) {
+      for (const clue of x.view!.myClues) {
+        for (const y of [a, b, c]) if (y !== x) expect(y.frames.join()).not.toContain(clue.text);
+      }
     }
     [a, b, c].forEach((x) => x.close());
   });

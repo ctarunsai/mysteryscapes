@@ -204,7 +204,11 @@ export class RoomSession {
       const old = this.connOf(p.id);
       if (old && old !== conn) {
         this.conns.delete(old);
-        old.close(4001, "replaced by a newer connection");
+        try {
+          old.close(4001, "replaced by a newer connection");
+        } catch {
+          /* already closed (workerd throws on double close) */
+        }
       }
       this.conns.set(conn, p.id);
       conn.bind?.(p.id);
