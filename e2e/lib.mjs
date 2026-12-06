@@ -69,7 +69,16 @@ export async function clickCanvasObject(page, roomId, objectId, opts = {}) {
 
 /** Wait until the close-up for objectId is open and its search (if any) has resolved. */
 export async function waitCloseup(page, objectId, timeout = 90000) {
-  await page.waitForSelector(`[data-testid=closeup][data-object=${objectId}]`, { timeout });
+  const t0 = Date.now();
+  const trail = [];
+  for (;;) {
+    const ok = await page.waitForSelector(`[data-testid=closeup][data-object=${objectId}]`, { timeout: 10000 }).then(() => true, () => false);
+    if (ok) break;
+    const st = await page.evaluate(() => ({ walk: window.__mysteryscapes.walk, fps: Math.round(window.__mysteryscapes.fps * 10) / 10, cu: [...document.querySelectorAll("[data-testid=closeup]")].map((el) => { const r = el.getBoundingClientRect(); const cs = window.getComputedStyle(el); return `${el.dataset.object} ${Math.round(r.width)}x${Math.round(r.height)} vis=${el.checkVisibility?.()} ${cs.display}/${cs.visibility}/${cs.opacity} parentDisplay=${el.parentElement ? window.getComputedStyle(el.parentElement).display : "-"}`; }) })).catch((er) => ({ evalError: er.message.split("\n")[0] }));
+    trail.push(`${Math.round((Date.now() - t0) / 1000)}s ${JSON.stringify(st)}`);
+    if (Date.now() - t0 > timeout) throw new Error(`close-up ${objectId} did not open:\n  ${trail.join("\n  ")}`);
+  }
+  if (trail.length) log(`(slow close-up ${objectId}: ${Math.round((Date.now() - t0) / 1000)} s)\n  ${trail.join("\n  ")}`);
   await page.waitForFunction(() => !document.querySelector(".cu-searching"), null, { timeout: 8000 });
 }
 

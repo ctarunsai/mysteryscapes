@@ -17,3 +17,14 @@
 - waitCloseup default raised from 60 s to 90 s as extra headroom.
 - 20:01 IST: pushed 3d9f00a; lint and unit tests pass locally; branch CI https://github.com/ctarunsai/mysteryscapes/actions/runs/47661205181 running
 - branch CI 47661205181 passed
+- merged to main as d68884b; main CI https://github.com/ctarunsai/mysteryscapes/actions/runs/47663377920 running (~35 min)
+- main CI 47663377920 passed; Deploy https://github.com/ctarunsai/mysteryscapes/actions/runs/47666151855 passed (Worker + 2D + 3D)
+- live 2D after d68884b: FAILED again at Lighthouse lock 2 (barrels/porthole close-up didn't open within 90 s), so this is NOT just slowness. Added a walk-debug hook + waitCloseup diagnostics to reproduce locally via live-test against a local server.
+- local repro (live-test vs local server) reproduced: Lighthouse lock 1 crate. After the timeout the close-up IS in the DOM (1098x617), walk finished (anim inspect, at crate approach), yet waitForSelector(visible) timed out. Next: log visibility details every 10 s.
+- local repro run 2 (chunked 10 s waits + visibility logging): Session A passed both rooms, with no slow close-up at all. The failure is intermittent (2/2 live, 1/2 local).
+- local repro run 2 finished: every gameplay check passed in both sessions (the only failures are the 2 expected local-only ones: origin check against localhost, and no admin token).
+## Root cause verdict (porthole / close-up "not visible")
+- **Not player-facing.** In the failing state the close-up is in the DOM at full size (1098x617). It is shown by plain display/position with no visibility or opacity rules, nothing in style.css or the UI code sets `visibility`, and the juice layers (confetti/burst) are separate siblings that remove themselves. Live failure screenshots show the close-up drawn normally on the player's screen.
+- The failure comes from the test harness: one long (60-90 s) Playwright `waitForSelector(visible)` on a page that renders at 2-5 fps under software WebGL sometimes never resolves, even though the element is there. With short re-issued 10 s waits the same flow passes (2 full local sessions, with no slow close-up recorded).
+- Client change kept: click-to-walk keeps full pace on slow frames (a real gain on low-end devices). Added a read-only `__mysteryscapes.walk` diagnostic.
+- Test change: waitCloseup polls in 10 s chunks, logs walk/visibility state if it is slow, and fails after 90 s with that trail.
