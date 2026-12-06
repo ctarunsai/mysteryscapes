@@ -85,5 +85,5 @@ export const POLYHAVEN_HDRIS = [
  * Download budget per room (bytes): the room's own models/textures/HDRI plus the shared ones it loads.
  * Characters are shared by every room and budgeted separately. Checked by `npm run assets:budget`.
  */
-export const ROOM_BUDGET_BYTES = 8 * 1024 * 1024;
+export const ROOM_BUDGET_BYTES = 7 * 1024 * 1024;
 export const CHARACTER_BUDGET_BYTES = 3 * 1024 * 1024;
