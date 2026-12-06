@@ -98,6 +98,7 @@ await guest.click("[data-testid=join-room]");
 await until(guest, (v) => v.phase === "lobby" && v.players.length === 2, "guest in lobby");
 await until(host, (v) => v.players.length === 2, "host sees guest");
 check(true, "two players share a lobby");
+check(await host.isVisible("[data-testid=copy-invite]") && /\w{4,}/.test(await host.textContent("[data-testid=room-code]")), "lobby shows a big room code and a one-tap invite (A9)");
 await shot(host, "01-lobby.png");
 
 async function playRoom(roomId, label) {
@@ -116,6 +117,22 @@ async function playRoom(roomId, label) {
   if (roomId === "study") await shot(host, "02-story-intro.png");
   for (const p of [host, guest]) await p.click("[data-testid=intro-begin]").catch(() => {});
   await sleep(1500);
+  if (roomId === "lighthouse") {
+    // A3 coach marks (forced: automation skips them by default) and A5 settings
+    await guest.evaluate(() => window.__ms3d.tutorial());
+    await guest.waitForSelector("[data-testid=coach]", { timeout: 20000 });
+    await shot(guest, "08-lighthouse-tutorial.png");
+    await guest.click("[data-testid=coach-next]");
+    check((await guest.evaluate(() => window.__ms3d.tutorialStep())) === 1, "tutorial advances step by step (A3)");
+    await guest.click("[data-testid=coach-skip]");
+    await host.click("[data-testid=settings-toggle]");
+    await host.waitForSelector("[data-testid=settings]");
+    await host.click("[data-testid=\"pref-text-size-1.15\"]");
+    await shot(host, "08-lighthouse-settings.png");
+    check((await host.evaluate(() => window.getComputedStyle(document.documentElement).fontSize)) === "18.4px", "text size setting scales the UI (A5)");
+    await host.click("[data-testid=settings-close]");
+    await host.evaluate(() => window.__ms3d.setPrefs({ textScale: 1 }));
+  }
   const hw = await world(host);
   check(hw.remotes.length === 1 && hw.remotes[0].visible, `${label}: host sees the teammate's character`);
   await shot(host, `03-${roomId}-arrival.png`);
@@ -215,6 +232,8 @@ async function playRoom(roomId, label) {
   for (const p of [host, guest]) await until(p, (v) => v.phase === "results", `${label} results`);
   const r = (await view(host)).result;
   check(r.escaped, `${label}: escaped (${r.stars}★, ${r.coins} coins)`);
+  const share = await host.textContent("[data-testid=share-text]").catch(() => "");
+  check(/^Mysteryscapes: .+⭐/.test(share ?? ""), `${label}: results offer a spoiler-free share card (A2)`);
   await shot(host, `07-${roomId}-results.png`);
 }
 

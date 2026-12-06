@@ -107,6 +107,8 @@ export class App {
         return app.prefs;
       },
       setPrefs: (p: Partial<Prefs>) => app.updatePrefs(p),
+      tutorial: () => app.startTutorial(true),
+      tutorialStep: () => app.tutorialStep,
       adLog: ads.log,
       /** Debug: average luminance of a direct (no post) render, to detect black frames in headless runs. */
       probe: () => {
@@ -750,10 +752,10 @@ export class App {
   }
 
   /* ---------------- A3 onboarding ---------------- */
-  private startTutorial(): void {
-    if (this.prefs.tutorialDone || this.screen !== "playing") return;
-    // automation runs skip the coach marks unless asked for (?tutorial=1)
-    if (navigator.webdriver && !new URLSearchParams(location.search).has("tutorial")) return;
+  private startTutorial(force = false): void {
+    if ((this.prefs.tutorialDone && !force) || this.screen !== "playing") return;
+    // automation runs skip the coach marks unless asked for (?tutorial=1 or the debug hook)
+    if (!force && navigator.webdriver && !new URLSearchParams(location.search).has("tutorial")) return;
     this.tutorialStep = 0;
     this.renderTutorial();
   }
