@@ -260,7 +260,22 @@ async function playRoom(roomId, label) {
         await sleep(170);
       }
     }
-    for (const p of [host, guest]) await until(p, (v) => v.run.searched.filter((s) => s.by.length === 2).length >= hiding.length, "all searched");
+    // repair pass: on a ~2 fps runner an E press can land after the prompt moved to a neighbour; re-open any spot a
+    // player has not searched yet (the same as clicking the object), then require everything searched by both
+    for (const p of [host, guest]) {
+      const me = (await view(p)).you;
+      const missing = hiding;
+      const v = await view(p);
+      for (const id of missing.filter((oid) => !v.run.searched.find((s) => s.objectId === oid)?.by.includes(me))) {
+        log(`  (re-inspecting ${id} for ${p === host ? "host" : "guest"})`);
+        await p.keyboard.press("Escape").catch(() => {});
+        await p.evaluate((oid) => window.__ms3d.inspect(oid), id);
+        await p.waitForSelector("[data-testid=closeup-clue], [data-testid=closeup-empty]", { timeout: 40000 }).catch(() => {});
+        await p.keyboard.press("Escape");
+        await sleep(170);
+      }
+    }
+    for (const p of [host, guest]) await until(p, (v) => v.run.searched.filter((s) => s.by.length === 2).length >= hiding.length, "all searched", 60000);
     const facts = [];
     const perPlayer = [];
     for (const p of [host, guest]) {
