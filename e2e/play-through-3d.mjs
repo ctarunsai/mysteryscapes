@@ -66,8 +66,11 @@ async function settle(p) {
 }
 const shot = async (p, name) => {
   await settle(p);
-  await p.screenshot({ path: join(OUT, name) });
-  log("  📸", join(OUT, name));
+  // a slow software-GL frame on a busy runner must not fail the play-through: the checks are what matter
+  await p.screenshot({ path: join(OUT, name), timeout: 90000 }).then(
+    () => log("  📸", join(OUT, name)),
+    (e) => log("  (screenshot skipped)", e.message.split("\n")[0]),
+  );
 };
 async function waitLoaded(p) {
   await p.waitForSelector("[data-testid=loading]", { state: "detached", timeout: 180000 });
@@ -151,11 +154,14 @@ async function playRoom(roomId, label) {
 
   // --- pose sync: guest walks with the keyboard, host sees the character move there (server relay + interpolation)
   const g0 = (await world(guest)).pos;
-  await guest.click("[data-testid=stage] canvas", { position: { x: 640, y: 650 } }).catch(() => {});
+  // focus the 3D view without a floor tap (a floor tap is now tap-to-walk)
+  await guest.evaluate(() => document.querySelector("[data-testid=stage] canvas")?.focus());
   await guest.keyboard.down("w");
+  let walked = 0;
   for (let i = 0; i < 40; i++) {
     const g = (await world(guest)).pos;
-    if (Math.hypot(g.x - g0.x, g.z - g0.z) > 0.6) break;
+    walked = Math.max(walked, Math.hypot(g.x - g0.x, g.z - g0.z));
+    if (walked > 0.6) break;
     await sleep(250);
   }
   // round 2 jog: Shift + W runs (the teammate sees the run animation)
@@ -190,7 +196,8 @@ async function playRoom(roomId, label) {
   await guest.keyboard.up("w");
   await sleep(1500);
   const g1 = (await world(guest)).pos;
-  const moved = Math.hypot(g1.x - g0.x, g1.z - g0.z);
+  // the jog step turns when stuck, so the net displacement can shrink again; use the furthest point of the W walk
+  const moved = Math.max(walked, Math.hypot(g1.x - g0.x, g1.z - g0.z));
   const seen = (await world(host)).remotes[0];
   const err = Math.hypot(seen.x - g1.x, seen.z - g1.z);
   check(moved > 0.3, `${label}: guest walked ${moved.toFixed(2)} m with W`);
