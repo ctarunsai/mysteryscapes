@@ -1,6 +1,6 @@
 import {
-  ACHIEVEMENTS, achievementById, isSafeChatText, COSMETICS, EMOTES, QUICK_PHRASES, ROLES, ROOMS, ROOM_IDS, HINT_COIN_COST, MAX_PLAYERS, getRoom, colorHex, dailyLabel,
-  type ClientView, type Customization, type GameEvent, type ServerMessage, type CosmeticItem,
+  ACHIEVEMENTS, achievementById, isSafeChatText, COSMETICS, EMOTES, QUICK_PHRASES, ROLES, ROOMS, ROOM_IDS, HINT_COIN_COST, MAX_PLAYERS, getRoom, colorHex, dailyLabel, SKIN_TONES, HAIR_COLORS, OUTFIT_COLORS, LOOK_PRESETS,
+  type ClientView, type Customization, type GameEvent, type ServerMessage, type CosmeticItem, type RoleId,
 } from "@mysteryscapes/game-core";
 import { h, clear, fmtTime } from "./dom";
 import { closeupPanel } from "./closeup";
@@ -29,6 +29,18 @@ type Tab = "clues" | "team" | "chat" | "hints";
 const BODY_PREVIEW: Record<string, string> = { classic: "casual-walker", round: "hiker", tall: "dog-walker", tiny: "cyclist" };
 const BODY_NAME: Record<string, string> = { classic: "Wren", round: "Hollis", tall: "Margot", tiny: "Pip" };
 const isTouch = () => matchMedia("(pointer: coarse)").matches;
+
+/** Shown while a room downloads: short, useful, no spoilers. */
+export const LOADING_TIPS = [
+  "Tip: every detective holds different clues. Talk it through in chat.",
+  "Tip: a spot glows warm when you're close enough to inspect it.",
+  "Tip: stuck? Spots holding your clues start to glint gold after a while.",
+  "Tip: on a phone, tap the floor to walk there, or use the left thumb pad.",
+  "Tip: press F (or the point button) to ping a spot for your team.",
+  "Tip: hints cost a token, so share what you found before spending one.",
+  "Tip: the notebook (Tab) keeps every clue you've read.",
+  "Tip: choppy? Tap the ⚙ quality button and pick low.",
+];
 
 export class App {
   private profile: LocalProfile = loadProfile();
@@ -658,7 +670,7 @@ export class App {
     );
   }
 
-  private customizer(onChange: (c: Customization) => void, unlocked: string[]): HTMLElement {
+  private customizer(onChange: (c: Customization) => void, unlocked: string[], role?: RoleId): HTMLElement {
     const c = { ...this.profile.customization };
     const preview = h("div", { class: "preview" });
     const box = h("div", { class: "customizer" });
@@ -683,6 +695,48 @@ export class App {
           );
           b.addEventListener("click", () => {
             (c as unknown as Record<string, string>)[slot] = it.value;
+            onChange({ ...c });
+            draw();
+          });
+          row.append(b);
+        }
+        opts.append(row);
+      }
+      // 3D look: skin / hair / outfit colours (free) + quick-look presets for your role
+      const looks = [["skin", "skin", SKIN_TONES], ["hair", "hair", HAIR_COLORS], ["outfit", "outfit", OUTFIT_COLORS]] as const;
+      for (const [slot, label, list] of looks) {
+        const row = h("div", { class: "opt-row" }, h("span", { class: "opt-label" }, label));
+        const def = h("button", { class: `opt${c[slot] ? "" : " sel"}`, testid: `opt-${slot}-default`, title: "The character's own look" }, "Original");
+        def.addEventListener("click", () => {
+          delete c[slot];
+          onChange({ ...c });
+          draw();
+        });
+        row.append(def);
+        for (const it of list) {
+          const b = h("button", { class: `opt${c[slot] === it.id ? " sel" : ""}`, testid: `opt-${slot}-${it.id}`, title: it.name, "aria-label": `${label} ${it.name}` }, h("span", { class: "swatch", style: `background:${it.hex}` }));
+          b.addEventListener("click", () => {
+            c[slot] = it.id;
+            onChange({ ...c });
+            draw();
+          });
+          row.append(b);
+        }
+        opts.append(row);
+      }
+      if (role && LOOK_PRESETS[role]) {
+        const row = h("div", { class: "opt-row presets" }, h("span", { class: "opt-label" }, "quick looks"));
+        for (const p of LOOK_PRESETS[role]) {
+          const on = c.body === p.body && c.hat === p.hat && c.skin === p.skin && c.hair === p.hair && c.outfit === p.outfit;
+          const b = h(
+            "button",
+            { class: `opt preset${on ? " sel" : ""}`, testid: `preset-${p.id}`, title: p.name },
+            h("span", { class: "swatch", style: `background:${SKIN_TONES.find((x) => x.id === p.skin)?.hex}` }),
+            h("span", { class: "swatch", style: `background:${OUTFIT_COLORS.find((x) => x.id === p.outfit)?.hex}` }),
+            ` ${p.name}`,
+          );
+          b.addEventListener("click", () => {
+            Object.assign(c, { body: p.body, hat: p.hat, skin: p.skin, hair: p.hair, outfit: p.outfit });
             onChange({ ...c });
             draw();
           });
@@ -798,7 +852,7 @@ export class App {
               this.profile.customization = c;
               saveProfile(this.profile);
               this.send({ type: "set_customization", customization: c });
-            }, v.wallet?.unlocked ?? []),
+            }, v.wallet?.unlocked ?? [], v.players.find((p) => p.id === v.you)?.role ?? undefined),
             h("h3", {}, "Shop"),
             this.shop(v),
           ),
@@ -918,7 +972,7 @@ export class App {
     drawer.append(tabs, drawerBody);
     const closeupLayer = h("div", { class: "closeup-layer", testid: "closeup-layer" });
     const emotes = h("div", { class: "emote-bar" }, ...EMOTES.map((em, i) => h("button", { class: "emote", testid: `emote-${i}`, title: `Emote (${i + 1})`, onclick: () => this.send({ type: "emote", emote: em }) }, em)));
-    const loading = h("div", { class: "loading", testid: "loading" }, h("div", { class: "loading-card" }, h("div", { class: "eyebrow" }, "Opening the case"), h("h2", {}, getRoom(run.roomId).name), h("div", { class: "bar" }, h("span", {})), h("p", { class: "muted small" }, "Polishing the brass…")));
+    const loading = h("div", { class: "loading", testid: "loading" }, h("div", { class: "loading-card" }, h("div", { class: "eyebrow" }, "Opening the case"), h("h2", {}, getRoom(run.roomId).name), h("div", { class: "bar" }, h("span", {})), h("p", { class: "muted small" }, "Polishing the brass…"), h("p", { class: "tip", testid: "loading-tip" }, LOADING_TIPS[Math.floor(Math.random() * LOADING_TIPS.length)])));
     const help = h("div", { class: "help3d" }, isTouch() ? "Left stick to walk · drag to look · tap objects" : "WASD walk · Shift hurry · drag look · E inspect · F point · Tab notebook · Enter chat");
     const stage = h("div", { class: "stage3d", testid: "stage" }, this.canvas!, overlay);
     const playEl = h("div", { class: "play3d" }, stage, hud, prompt, emotes, help, drawer, closeupLayer, loading);
@@ -927,6 +981,13 @@ export class App {
     this.play = { hud, prompt, drawer, tabs, drawerBody, closeupLayer, loading, overlay };
     engine.resize();
     const bar = loading.querySelector<HTMLElement>(".bar span")!;
+    const tipEl = loading.querySelector<HTMLElement>(".tip")!;
+    let tipI = Math.floor(Math.random() * LOADING_TIPS.length);
+    const tipTimer = window.setInterval(() => {
+      if (!loading.isConnected) return window.clearInterval(tipTimer);
+      tipI = (tipI + 1) % LOADING_TIPS.length;
+      tipEl.textContent = LOADING_TIPS[tipI];
+    }, 4000);
     this.assets!.onProgress = (d, t) => (bar.style.width = `${Math.round((d / Math.max(1, t)) * 100)}%`);
     const world = new World(engine, this.assets!, overlay, {
       sendPose: (p) => this.conn?.send({ type: "pose3d", x: p.x, z: p.z, ry: p.ry, anim: p.anim }),
@@ -1340,6 +1401,8 @@ export class App {
     this.closeup = { it, found: it.kind === "hiding" ? null : [], sig: "" };
     this.world.enterCloseup(it.id);
     this.world.enabled = false;
+    if (it.kind === "hiding") audio.paper();
+    else audio.click();
     this.send({ type: "inspecting", objectId: it.id });
     if (it.kind === "hiding") this.send({ type: "inspect", objectId: it.id });
     this.play.closeupLayer?.classList.add("open");

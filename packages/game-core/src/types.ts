@@ -15,6 +15,10 @@ export interface Customization {
   color: string; // colour id from catalog
   body: BodyId;
   hat: HatId;
+  /** 3D look (optional, free): ids from SKIN_TONES / HAIR_COLORS / OUTFIT_COLORS. Missing = the model's own look. */
+  skin?: string;
+  hair?: string;
+  outfit?: string;
 }
 
 /** A single atomic piece of information. Structured so the solver can reason about it. */

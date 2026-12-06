@@ -38,7 +38,7 @@ jobs:
       - name: Unit + integration tests
         run: npm test
 
-      - name: 3D asset budget (<= 8 MB per room)
+      - name: 3D asset budget (<= 7 MB per room)
         run: npm run assets:budget -w @mysteryscapes/client-3d
 
       - name: Build

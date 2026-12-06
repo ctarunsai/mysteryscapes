@@ -54,7 +54,7 @@ export async function buildLighthouse(ctx: BuildCtx): Promise<BuiltRoom> {
   const pillar = mesh(new THREE.CylinderGeometry(0.42, 0.5, H, 32), pillarMat);
   pillar.position.y = H / 2;
   scene.add(pillar);
-  P.colliders.push({ kind: "circle", x: 0, z: 0, r: 0.55 });
+  P.colliders.push({ kind: "circle", x: 0, z: 0, r: 0.55, h: H }); // the central stair column blocks the camera too
   // iron bands on the pillar
   for (const y of [0.4, 2.6]) {
     const band = mesh(new THREE.TorusGeometry(0.46, 0.03, 8, 40), rust);

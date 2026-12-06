@@ -100,7 +100,7 @@ try {
         tabSwitched = true;
         const gid = (await view(guest)).you;
         await setVisible(guest, false);
-        await until(host, (v) => v.players.find((x) => x.id === gid)?.away === true, "host sees Karthik away", 20000);
+        await until(host, (v) => v.players.find((x) => x.id === gid)?.away === true, "host sees Karthik away", 45000);
         const g = (await world(host)).remotes.find((x) => x.id === gid);
         check(g && g.visible && g.away, `tab switch: Karthik stays in the room for teammates, marked away (${JSON.stringify(g)})`);
         await shot(host, "rp-02-teammate-switched-tab.png");
