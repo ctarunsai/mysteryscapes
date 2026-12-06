@@ -94,12 +94,18 @@ export class Connection {
     }
     if (ws.readyState !== WebSocket.OPEN) return;
     // The socket looks open, but a frozen tab / sleeping phone may have lost it silently: probe it.
-    const sentAt = Date.now();
-    this.rawSend("hb");
     this.send({ type: "presence", away: false });
     this.send({ type: "sync" });
-    if (this.probeTimer) clearTimeout(this.probeTimer);
+    this.probe(ws);
+  }
+
+  /** Send a heartbeat and reconnect only if no frame at all arrives within RESUME_PROBE_MS. */
+  private probe(ws: WebSocket): void {
+    if (this.probeTimer) return;
+    const sentAt = Date.now();
+    this.rawSend("hb");
     this.probeTimer = setTimeout(() => {
+      this.probeTimer = null;
       if (this.ws === ws && this.lastRx < sentAt) this.kill(ws);
     }, RESUME_PROBE_MS);
   }
@@ -167,7 +173,8 @@ export class Connection {
       if (this.hbTimer) clearInterval(this.hbTimer);
       this.hbTimer = setInterval(() => {
         if (this.ws !== ws) return;
-        if (Date.now() - this.lastRx > DEAD_MS && !this.hidden) return this.kill(ws);
+        // Quiet for too long (or this device just woke from a stall): probe first, drop only if nothing answers.
+        if (Date.now() - this.lastRx > DEAD_MS && !this.hidden) return this.probe(ws);
         this.rawSend("hb");
       }, HEARTBEAT_MS);
     };

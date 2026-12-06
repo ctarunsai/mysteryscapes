@@ -13,3 +13,4 @@
 - 23:18 FOUND pre-existing 3D bug: hiding-spot sparkles + pings pinned to top-left (animation transform overrode CSS2D transform) -> fixed with inner element. 3D pt1 PASSED earlier; rerunning for visuals.
 - 23:19 pushed fix/playtest-1 (CI now also runs test:e2e:playtest1)
 - 23:20 parent: round 2 settled; origin/main 80ac75e already an ancestor of the branch (no merge needed).
+- 23:25 3D pt1 rerun PASSED; glint now visible on the object. Running play-2d, mobile-2d, play-through-3d locally.
