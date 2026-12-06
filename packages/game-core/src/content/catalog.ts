@@ -1,4 +1,5 @@
 import type { BodyId, Customization, HatId, RoleId } from "../types";
+import { isCleanName } from "../safety";
 
 export interface RoleDef {
   id: RoleId;
@@ -73,7 +74,8 @@ export function sanitizeCustomization(input: Partial<Customization> | undefined,
     return !!item && (item.cost === 0 || unlocked.includes(item.id));
   };
   const rawName = typeof input?.name === "string" ? input.name : "";
-  const name = rawName.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 16) || "Player";
+  const cleaned = rawName.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 16);
+  const name = cleaned && isCleanName(cleaned) ? cleaned : "Player";
   return {
     name,
     color: owns("color", input?.color) ? (input!.color as string) : DEFAULT_CUSTOMIZATION.color,

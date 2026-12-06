@@ -4,7 +4,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { AddressInfo } from "node:net";
-import { MemoryProfileStore, type ProfileStore } from "@mysteryscapes/game-core";
+import { MemoryProfileStore, reportToFeedback, type ProfileStore } from "@mysteryscapes/game-core";
 import { RoomSession, isRoomCode, makeRoomCode, type Conn } from "../session";
 import { corsOrigin, originAllowed, parseAllowedOrigins, roomCreationLimiters, takeAll } from "../security";
 import { FEEDBACK_MAX_BODY, MemoryFeedbackStore, acceptFeedback, adminAuthorized, feedbackLimiters, type FeedbackStore } from "../feedback";
@@ -70,6 +70,7 @@ export async function startServer(opts: ServerOptions = {}) {
       randomHex: (n) => randomBytes(n).toString("hex"),
       random: () => randomInt(0, 2 ** 48 - 1) / 2 ** 48,
       log,
+      report: (r) => feedbackStore.add(reportToFeedback(r, randomBytes(8).toString("hex"))),
     });
 
   const json = (res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) => {
@@ -130,7 +131,21 @@ export async function startServer(opts: ServerOptions = {}) {
       const since = Number(url.searchParams.get("since") ?? 0) || undefined;
       return void feedbackStore.list({ limit, since, kind: url.searchParams.get("kind") ?? undefined }).then((items) => json(res, 200, { items }));
     }
+    const fbDel = url.pathname.match(/^\/api\/feedback\/([a-f0-9]{4,32})$/);
+    if (fbDel && req.method === "DELETE") {
+      if (!adminAuthorized(req.headers.authorization, adminToken)) return json(res, 401, { error: "unauthorized" });
+      return void feedbackStore.remove(fbDel[1]).then((removed) => json(res, removed ? 200 : 404, { removed }));
+    }
     const m = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{5})$/);
+    if (m && req.method === "DELETE") {
+      if (!adminAuthorized(req.headers.authorization, adminToken)) return json(res, 401, { error: "unauthorized" });
+      const s = rooms.get(m[1]);
+      if (s) {
+        s.closeAll(4006, "room closed by admin");
+        rooms.delete(m[1]);
+      }
+      return json(res, 200, { closed: m[1], existed: !!s });
+    }
     if (m && req.method === "GET") {
       const s = rooms.get(m[1]);
       return s ? json(res, 200, { exists: true, phase: s.state.phase, players: s.state.players.filter((p) => !p.left).length }) : json(res, 404, { exists: false });

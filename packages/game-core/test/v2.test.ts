@@ -22,7 +22,7 @@ import { lobbyWith, send, solveCurrentPuzzle, startedRoom } from "./helpers";
 const DAY = Date.UTC(2026, 11, 6, 9, 30);
 
 describe("protocol v2", () => {
-  it("is bumped once", () => expect(PROTOCOL_VERSION).toBe(2));
+  it("is bumped once per round (v3 = round 2)", () => expect(PROTOCOL_VERSION).toBe(3));
 });
 
 describe("Daily Case", () => {

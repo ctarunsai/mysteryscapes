@@ -1,6 +1,6 @@
 import {
   createRoom, addPlayer, handleMessage, toClientView, deduceAnswer, getRoom,
-  type RoomState, type Ctx, type ClientMessage, type Reply, type ClientView,
+  type RoomState, type RoomId, type Ctx, type ClientMessage, type Reply, type ClientView,
 } from "../src/index";
 
 export function makeCtx(start = 1_700_000_000_000) {
@@ -32,7 +32,7 @@ export function send(s: RoomState, id: string, msg: ClientMessage, ctx: Ctx): Re
   return handleMessage(s, id, msg, ctx);
 }
 
-export function startedRoom(n: number, roomId: "study" | "lighthouse" = "study") {
+export function startedRoom(n: number, roomId: RoomId = "study") {
   const t = lobbyWith(n);
   send(t.s, t.ids[0], { type: "select_room", roomId }, t.ctx);
   for (const id of t.ids) send(t.s, id, { type: "set_ready", ready: true }, t.ctx);

@@ -27,6 +27,9 @@ export interface RoomSkin {
   symbol_match: { title: string; prompt: string; words: string[]; palette: string[] };
   sequence_order: { title: string; prompt: string; items: string[] };
   cipher: { title: string; prompt: string; words: string[]; keys: string[] };
+  /** Round 2 kinds (only rooms whose pool uses them define them). */
+  grid_cells?: { title: string; prompt: string; noun: string };
+  color_mix?: { title: string; prompt: string; noun: string; pigments: string[] };
 }
 
 export interface RoomDef {
@@ -37,7 +40,7 @@ export interface RoomDef {
   targetSeconds: number;
   puzzleSlots: number;
   pool: PuzzleKind[];
-  devices: Record<PuzzleKind, string>; // which object hosts each puzzle kind
+  devices: Partial<Record<PuzzleKind, string>>; // which object hosts each puzzle kind in the pool
   objects: RoomObject[];
   floor: { top: number; bottom: number }; // walkable band (y range)
   palette: { wall: number; floor: number; trim: number; accent: number };
@@ -219,8 +222,109 @@ const LIGHTHOUSE: RoomDef = {
   },
 };
 
-export const ROOMS: Record<RoomId, RoomDef> = { study: STUDY, lighthouse: LIGHTHOUSE };
-export const ROOM_IDS: RoomId[] = ["study", "lighthouse"];
+
+const CONSERVATORY: RoomDef = {
+  id: "conservatory",
+  name: "The Moonlit Conservatory",
+  tagline: "A Victorian glasshouse at midnight. Plant the seed tray, mix the dyes and find the way out.",
+  targetSeconds: 9 * 60,
+  puzzleSlots: 3,
+  pool: ["grid_cells", "color_mix", "combination_lock", "cipher", "sequence_order"],
+  devices: {
+    grid_cells: "seed_tray",
+    color_mix: "dye_bench",
+    combination_lock: "tool_locker",
+    cipher: "herbarium",
+    sequence_order: "orchid_shelf",
+  },
+  floor: { top: 362, bottom: 536 },
+  palette: { wall: 0x1d3a3a, floor: 0x6b4a3a, trim: 0xd8e2dc, accent: 0xe8b04a },
+  objects: [
+    { id: "palm", label: "Potted Palm", x: 112, y: 258, w: 220, h: 310, color: 0x2e6b3e, kind: "hiding" },
+    { id: "statue", label: "Cherub Statue", x: 50, y: 340, w: 90, h: 145, color: 0x9a9a8a, kind: "hiding" },
+    { id: "birdcage", label: "Birdcage", x: 252, y: 143, w: 70, h: 126, color: 0xb08d3c, kind: "hiding" },
+    { id: "seed_tray", label: "Seed Tray", x: 286, y: 312, w: 230, h: 124, color: 0x7a5a3a, kind: "device" },
+    { id: "door", label: "Glass Door", x: 482, y: 222, w: 140, h: 278, color: 0xa8c8c8, kind: "door" },
+    { id: "dye_bench", label: "Dye Bench", x: 633, y: 297, w: 150, h: 117, color: 0x5a3a2a, kind: "device" },
+    { id: "tool_locker", label: "Tool Locker", x: 770, y: 235, w: 128, h: 225, color: 0x2f5a3a, kind: "device" },
+    { id: "orchid_shelf", label: "Orchid Shelf", x: 872, y: 205, w: 176, h: 160, color: 0x8a6a4a, kind: "device" },
+    { id: "herbarium", label: "Herbarium Book", x: 865, y: 360, w: 160, h: 160, color: 0xe8dcb8, kind: "device" },
+    { id: "fountain", label: "Stone Fountain", x: 318, y: 418, w: 188, h: 104, color: 0x8a8a80, kind: "hiding" },
+    { id: "wicker_chair", label: "Wicker Chair", x: 712, y: 382, w: 132, h: 154, color: 0xe0dccc, kind: "hiding" },
+    { id: "flower_pots", label: "Flower Pots", x: 811, y: 448, w: 66, h: 100, color: 0xb0603a, kind: "hiding" },
+    { id: "watering_can", label: "Watering Can", x: 886, y: 474, w: 132, h: 112, color: 0x9aa0a0, kind: "hiding" },
+    { id: "ferns", label: "Fern Pots", x: 80, y: 458, w: 170, h: 165, color: 0x2e6b2e, kind: "hiding" },
+  ],
+  stories: [
+    {
+      id: "cons_bloom",
+      intro: "The moon orchid blooms once every twelve years, tonight. Someone locked the glasshouse to keep it to themselves, with you inside.",
+      ending: "The orchid opens as the last lock clicks. The botanist's apprentice wanted everyone to see it, not just the collectors.",
+      epilogue: [
+        "The collector Lord Vane paid to have the conservatory sealed for the bloom.",
+        "His plan: cut the orchid at midnight and sell it before dawn.",
+        "The apprentice, Nell, hid the clues so only a team could open the doors again.",
+        "By morning the whole town has seen the moon orchid, and Vane's carriage leaves empty.",
+      ],
+    },
+    {
+      id: "cons_seeds",
+      intro: "Seeds from a lost island garden vanished from the botanical society. The trail ends here, among the ferns.",
+      ending: "The seeds were never stolen: the old gardener planted them, a few in every tray, to keep them alive.",
+      epilogue: [
+        "The society wanted the seeds locked in a vault, as a trophy.",
+        "Old Mr. Brannigan knew seeds in a vault are just dust waiting to happen.",
+        "So he planted them, one tray at a time, and left notes for whoever came looking.",
+        "The island garden grows again, right here under the glass.",
+      ],
+    },
+    {
+      id: "cons_ghost",
+      intro: "Visitors swear a lady in grey waters the plants at midnight. Tonight the doors locked themselves, and the watering can is still dripping.",
+      ending: "The 'ghost' was the conservatory's own automatic watering pipe, built by its first owner and forgotten for a century.",
+      epilogue: [
+        "Agatha Fern built this glasshouse in 1871, along with a clockwork watering system.",
+        "When the pipes rusted shut, the town forgot it existed.",
+        "Tonight's storm knocked it back to life, and its valves rattled every lock in the house.",
+        "The 'lady in grey' turns out to be a very old, very loyal machine.",
+      ],
+    },
+  ],
+  skin: {
+    combination_lock: { title: "Tool Locker", prompt: "A brass 4-wheel padlock on the gardener's tool locker.", noun: "padlock code" },
+    symbol_match: {
+      title: "Plant Labels",
+      prompt: "Match the plant labels to their symbols.",
+      words: ["FERN", "IVY", "ROSE", "LILY", "MOSS", "SAGE", "MINT", "PALM"],
+      palette: ["▲", "■", "●", "◆", "★", "✚", "☾", "♠"],
+    },
+    sequence_order: {
+      title: "Orchid Shelf",
+      prompt: "Put the prize orchids back on the shelf in their show order. The rule is split between you.",
+      items: ["Moth orchid", "Ghost orchid", "Slipper orchid", "Vanilla orchid", "Tiger orchid"],
+    },
+    cipher: {
+      title: "Herbarium",
+      prompt: "The botanist wrote the password in code. One of you has the coded entry, another the key word.",
+      words: ["ORCHID", "LOTUS", "BLOSSOM", "THISTLE", "BRAMBLE", "SAFFRON", "VIOLET"],
+      keys: ["SAP", "ROOT", "BUD", "OAK", "ELM", "DEW"],
+    },
+    grid_cells: {
+      title: "Seed Tray",
+      prompt: "Plant one seed in every row and every column of the tray. Each of you holds some of the gardener's planting rules.",
+      noun: "seed",
+    },
+    color_mix: {
+      title: "Dye Bench",
+      prompt: "Fill the four vials with the right dyes, left to right. Some of you have the recipes, others the mixing chart.",
+      noun: "vial",
+      pigments: ["Moonpetal", "Ashroot", "Emberleaf", "Frostmoss", "Duskberry", "Sunthistle"],
+    },
+  },
+};
+
+export const ROOMS: Record<RoomId, RoomDef> = { study: STUDY, lighthouse: LIGHTHOUSE, conservatory: CONSERVATORY };
+export const ROOM_IDS: RoomId[] = ["study", "lighthouse", "conservatory"];
 
 export function getRoom(id: RoomId): RoomDef {
   const room = ROOMS[id];

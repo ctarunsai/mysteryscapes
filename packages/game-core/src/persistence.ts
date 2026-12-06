@@ -1,9 +1,15 @@
 import { cosmeticById } from "./content/catalog";
+import { applyEscape, type EscapeInfo, type ProgressFields } from "./achievements";
 
-export interface Profile {
+export interface Profile extends ProgressFields {
   profileId: string;
   coins: number;
   unlocked: string[]; // cosmetic ids
+}
+
+export interface EscapeResult {
+  profile: Profile;
+  unlocked: string[]; // achievement ids unlocked by this escape
 }
 
 export interface RunRecord {
@@ -33,6 +39,10 @@ export interface ProfileStore {
   addCoins(profileId: string, amount: number, reason: string): Promise<Profile>;
   purchase(profileId: string, itemId: string): Promise<PurchaseResult>;
   recordRun(record: RunRecord): Promise<void>;
+  /** Achievements + streak for one server-confirmed escape. */
+  recordEscape(profileId: string, info: EscapeInfo, now: number): Promise<EscapeResult>;
+  /** The first-run tutorial was finished or skipped (so other devices skip it too). */
+  setTutorialDone(profileId: string): Promise<Profile>;
 }
 
 /** Shared purchase rule so every store behaves identically. Mutates and returns the profile. */
@@ -60,7 +70,7 @@ export class MemoryProfileStore implements ProfileStore {
       p = { profileId, coins: 0, unlocked: [] };
       this.profiles.set(profileId, p);
     }
-    return { ...p, unlocked: [...p.unlocked] };
+    return { ...p, unlocked: [...p.unlocked], achievements: p.achievements ? [...p.achievements] : undefined };
   }
 
   async addCoins(profileId: string, amount: number, reason: string): Promise<Profile> {
@@ -80,5 +90,18 @@ export class MemoryProfileStore implements ProfileStore {
 
   async recordRun(record: RunRecord): Promise<void> {
     this.runs.push(record);
+  }
+
+  async recordEscape(profileId: string, info: EscapeInfo, now: number): Promise<EscapeResult> {
+    const r = applyEscape(await this.get(profileId), info, now);
+    this.profiles.set(profileId, r.profile);
+    return { profile: { ...r.profile }, unlocked: r.unlocked };
+  }
+
+  async setTutorialDone(profileId: string): Promise<Profile> {
+    const p = await this.get(profileId);
+    p.tutorialDone = true;
+    this.profiles.set(profileId, p);
+    return { ...p };
   }
 }

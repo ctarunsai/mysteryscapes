@@ -1,5 +1,5 @@
 /** Bump whenever generation output for a given seed changes. Recorded with every run. */
-export const GENERATOR_VERSION = "2.0.0";
+export const GENERATOR_VERSION = "2.1.0";
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 4;
@@ -7,8 +7,8 @@ export const MAX_PLAYERS = 4;
 export type RoleId = "detective" | "engineer" | "navigator" | "medium";
 export type BodyId = "classic" | "round" | "tall" | "tiny";
 export type HatId = "none" | "cap" | "beanie" | "tophat" | "detective" | "crown" | "wizard";
-export type RoomId = "study" | "lighthouse";
-export type PuzzleKind = "combination_lock" | "symbol_match" | "sequence_order" | "cipher";
+export type RoomId = "study" | "lighthouse" | "conservatory";
+export type PuzzleKind = "combination_lock" | "symbol_match" | "sequence_order" | "cipher" | "grid_cells" | "color_mix";
 
 export interface Customization {
   name: string;
@@ -28,13 +28,25 @@ export type Fact =
   | { k: "not_position"; item: string; pos: number }
   | { k: "adjacent"; a: string; b: string }
   | { k: "ciphertext"; text: string }
-  | { k: "cipher_key"; key: string };
+  | { k: "cipher_key"; key: string }
+  // Seed Tray (grid_cells): one mark per row and column
+  | { k: "cell"; r: number; c: number }
+  | { k: "no_cell"; r: number; c: number }
+  | { k: "grid_left"; a: number; b: number } // row a's mark is left of row b's
+  | { k: "grid_adj"; a: number; b: number } // rows a and b use neighbouring columns
+  // Dye Bench (color_mix)
+  | { k: "recipe"; pos: number; a: string; b: string }
+  | { k: "mix"; a: string; b: string; out: string };
 
 export type InputSpec =
   | { type: "digits"; length: number }
   | { type: "symbols"; palette: string[]; length: number }
   | { type: "order"; items: string[] }
-  | { type: "word"; length: number };
+  | { type: "word"; length: number }
+  /** v3: tap one cell per row/column; answer "row:col,..." */
+  | { type: "grid"; rows: number; cols: number }
+  /** v3: pick a colour per slot; answer "NAME,NAME,..." */
+  | { type: "colors"; palette: { name: string; hex: string }[]; length: number };
 
 /** What every player is allowed to see about a puzzle. */
 export interface PuzzlePublic {

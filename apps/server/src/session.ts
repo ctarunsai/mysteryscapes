@@ -6,8 +6,20 @@
 import {
   HINT_COIN_COST, addPlayer, createRoom, expireDisconnected, findByToken, handleMessage, isValidProfileId, MAX_MESSAGE_BYTES,
   PROTOCOL_VERSION, removePlayer, sanitizeCustomization, setConnected, toClientView,
-  type ClientMessage, type Effect, type Outgoing, type ProfileStore, type Reply, type RoomState, type ServerMessage, type Wallet,
+  currentStreak, type ClientMessage, type Effect, type Outgoing, type PlayerReport, type Profile, type ProfileStore, type Reply, type RoomState,
+  type ServerMessage, type Wallet,
 } from "@mysteryscapes/game-core";
+
+/** Wallet view of a stored profile (coins, cosmetics, achievements, streak, tutorial flag). */
+export function walletOf(p: Profile): Wallet {
+  return {
+    coins: p.coins,
+    unlocked: p.unlocked,
+    ...(p.achievements ? { achievements: p.achievements } : {}),
+    ...(p.streak ? { streak: p.streak } : {}),
+    ...(p.tutorialDone ? { tutorialDone: true } : {}),
+  };
+}
 
 export interface Conn {
   send(data: string): void;
@@ -23,6 +35,8 @@ export interface SessionDeps {
   random: () => number; // crypto-backed float in [0,1)
   log?: (msg: string, data?: unknown) => void;
   onChange?: (state: RoomState) => void; // e.g. persist snapshot to Durable Object storage
+  /** Where player reports go (Worker: FeedbackDO, kind "report"). Unset = reports are only logged. */
+  report?: (r: PlayerReport) => Promise<void>;
 }
 
 export class RoomSession {
@@ -39,6 +53,17 @@ export class RoomSession {
       // After a restart nobody is connected yet; start their grace periods now.
       for (const p of this.state.players) if (p.connected) setConnected(this.state, p.id, false, deps.now());
     }
+  }
+
+  /** Admin clean-up: close every socket (the host then drops the room). */
+  closeAll(code = 4006, reason = "room closed"): void {
+    for (const c of [...this.conns.keys()])
+      try {
+        c.close(code, reason);
+      } catch {
+        /* already closed */
+      }
+    this.conns.clear();
   }
 
   get connectionCount(): number {
@@ -124,7 +149,7 @@ export class RoomSession {
 
   private async loadWallet(profileId: string): Promise<Wallet> {
     const prof = await this.deps.store.get(profileId);
-    const w = { coins: prof.coins, unlocked: prof.unlocked };
+    const w = walletOf(prof);
     this.wallets.set(profileId, w);
     return w;
   }
@@ -152,10 +177,28 @@ export class RoomSession {
       try {
         if (fx.fx === "award") {
           const prof = await this.deps.store.addCoins(fx.profileId, fx.amount, fx.reason);
-          this.wallets.set(fx.profileId, { coins: prof.coins, unlocked: prof.unlocked });
+          this.wallets.set(fx.profileId, walletOf(prof));
         } else if (fx.fx === "record_run") {
           await this.deps.store.recordRun(fx.record);
           this.deps.log?.("run finished", { runId: fx.record.runId, seed: fx.record.seed, generatorVersion: fx.record.generatorVersion, stars: fx.record.stars });
+        } else if (fx.fx === "progress") {
+          const now = this.deps.now();
+          const r = await this.deps.store.recordEscape(fx.profileId, fx.info, now);
+          this.wallets.set(fx.profileId, walletOf(r.profile));
+          this.sendTo(this.connOf(fx.playerId), { type: "event", event: { e: "achievements", ids: r.unlocked, streak: currentStreak(r.profile.streak, now) } });
+        } else if (fx.fx === "report") {
+          if (this.deps.report) await this.deps.report(fx.report);
+          else this.deps.log?.("player report", fx.report);
+        } else if (fx.fx === "disconnect") {
+          const c = this.connOf(fx.playerId);
+          if (c) {
+            this.conns.delete(c);
+            try {
+              c.close(4005, "removed by host");
+            } catch {
+              /* already closed */
+            }
+          }
         }
       } catch (e) {
         this.deps.log?.("effect failed", String(e));
@@ -242,7 +285,7 @@ export class RoomSession {
     }
     if (msg.type === "buy") {
       const res = await this.deps.store.purchase(me.profileId, String(msg.itemId));
-      this.wallets.set(me.profileId, { coins: res.profile.coins, unlocked: res.profile.unlocked });
+      this.wallets.set(me.profileId, walletOf(res.profile));
       this.sendTo(conn, { type: "event", event: { e: "purchase", ok: res.ok, itemId: String(msg.itemId), error: res.ok ? undefined : res.error } });
       this.broadcastState();
       return;
@@ -250,6 +293,12 @@ export class RoomSession {
     if (msg.type === "hint" && msg.viaCoins) {
       const w = await this.loadWallet(me.profileId);
       if (w.coins < HINT_COIN_COST) return this.error(conn, "rejected", `A hint costs ${HINT_COIN_COST} coins`);
+    }
+    if (msg.type === "tutorial_done") {
+      const prof = await this.deps.store.setTutorialDone(me.profileId);
+      this.wallets.set(me.profileId, walletOf(prof));
+      this.sendTo(conn, { type: "state", view: toClientView(this.state, pid, this.walletFor(pid), now) });
+      return;
     }
     if (msg.type === "leave") {
       const r = removePlayer(this.state, pid);

@@ -2,7 +2,9 @@
  * Player feedback to the developers (POST /api/feedback). Shared by the 2D and 3D clients and the server.
  * Never include the run seed: only a short one-way hash of it, so a report can be grouped without leaking answers.
  */
-export type FeedbackKind = "rating" | "bug" | "idea";
+/** "report" entries are written by the server only (player reports from the in-game Report button). */
+export type FeedbackKind = "rating" | "bug" | "idea" | "report";
+/** Kinds a client may POST to /api/feedback. */
 export const FEEDBACK_KINDS: readonly FeedbackKind[] = ["rating", "bug", "idea"];
 export const FEEDBACK_MAX_TEXT = 1000;
 
@@ -15,7 +17,7 @@ export interface FeedbackPayload {
   /** Short hex hash of the run id (never the seed). */
   runSeedHash?: string;
   protocolVersion?: number;
-  client: "2d" | "3d";
+  client: "2d" | "3d" | "server";
   userAgent?: string;
   viewport?: string; // "1600x960"
   contact?: string; // optional email
@@ -28,6 +30,20 @@ export interface FeedbackEntry extends Omit<FeedbackPayload, "guestId"> {
   id: string;
   at: number;
   guestHash?: string;
+  /** kind "report": who was reported, from which room, and their recent (already filtered) chat lines. */
+  report?: { roomCode: string; reporterName: string; targetName: string; targetProfileHash: string; lines: string[] };
+}
+
+/** Store a player report next to normal feedback (GET /api/feedback?kind=report). */
+export function reportToFeedback(r: { roomCode: string; reporterName: string; targetName: string; targetProfileHash: string; reason: string; lines: string[]; at: number }, id: string): FeedbackEntry {
+  return {
+    id,
+    at: r.at,
+    kind: "report",
+    client: "server",
+    text: r.reason || "(no reason given)",
+    report: { roomCode: r.roomCode, reporterName: r.reporterName, targetName: r.targetName, targetProfileHash: r.targetProfileHash, lines: r.lines },
+  };
 }
 
 /** FNV-1a 32-bit hex: a short, one-way-enough tag for grouping reports by run. */

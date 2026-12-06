@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  ROOM_IDS,
   toClientView, setConnected, expireDisconnected, getRoom, scoreRun, normalizeAnswer, RECONNECT_GRACE_MS,
   WRONG_GUESS_PENALTY_SECONDS, START_HINT_TOKENS, MAX_AD_HINTS, HINT_COIN_COST, addPlayer,
 } from "../src/index";
@@ -107,7 +108,7 @@ describe("playing", () => {
         expect(send(s, ids[1], { type: "next_room" }, ctx).ok).toBe(false);
         expect(send(s, ids[0], { type: "next_room" }, ctx).ok).toBe(true);
         expect(s.phase).toBe("lobby");
-        expect(s.selectedRoom).toBe(roomId === "study" ? "lighthouse" : "study");
+        expect(s.selectedRoom).toBe(ROOM_IDS[(ROOM_IDS.indexOf(roomId) + 1) % ROOM_IDS.length]);
         expect(s.players.every((p) => !p.ready)).toBe(true);
       }
   });

@@ -97,6 +97,7 @@ export function toClientView(s: RoomState, playerId: string, wallet: Wallet | nu
         }
       : null,
     chat: s.chat.map((c) => ({ ...c })),
+    chatMode: s.chatMode ?? "filtered",
     wallet,
     serverNow: now,
     daily: { key: dailyKey(now), roomId: dailyRoomId(dailyKey(now)) },

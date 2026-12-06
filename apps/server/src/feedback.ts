@@ -79,6 +79,8 @@ export function adminAuthorized(header: string | null | undefined, token: string
 export interface FeedbackStore {
   add(e: FeedbackEntry): Promise<void>;
   list(opts: { limit: number; since?: number; kind?: string }): Promise<FeedbackEntry[]>;
+  /** Admin clean-up (e.g. live-test probes). */
+  remove(id: string): Promise<boolean>;
 }
 
 export class MemoryFeedbackStore implements FeedbackStore {
@@ -87,6 +89,12 @@ export class MemoryFeedbackStore implements FeedbackStore {
   async add(e: FeedbackEntry): Promise<void> {
     this.items.push(e);
     if (this.items.length > this.cap) this.items.splice(0, this.items.length - this.cap);
+  }
+  async remove(id: string): Promise<boolean> {
+    const i = this.items.findIndex((e) => e.id === id);
+    if (i < 0) return false;
+    this.items.splice(i, 1);
+    return true;
   }
   async list(o: { limit: number; since?: number; kind?: string }): Promise<FeedbackEntry[]> {
     return this.items

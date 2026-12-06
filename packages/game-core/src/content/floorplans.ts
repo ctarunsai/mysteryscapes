@@ -65,7 +65,34 @@ const LIGHTHOUSE_PLAN: FloorPlan = {
   depth: { yBack: 350, yFront: 540, hBack: 180, hFront: 262 },
 };
 
-export const FLOOR_PLANS: Record<RoomId, FloorPlan> = { study: STUDY_PLAN, lighthouse: LIGHTHOUSE_PLAN };
+const CONSERVATORY_PLAN: FloorPlan = {
+  walkable: P([[150, 432], [230, 382], [420, 363], [600, 361], [690, 374], [790, 440], [960, 452], [960, 536], [150, 536], [118, 500]]),
+  obstacles: [
+    P([[232, 418], [410, 418], [410, 470], [232, 470]]), // stone fountain basin
+    P([[660, 412], [776, 412], [776, 460], [660, 460]]), // wicker chair
+    P([[815, 472], [960, 472], [960, 536], [815, 536]]), // flower pots + watering can
+  ],
+  spawn: P([[440, 500], [560, 505], [500, 526], [640, 500]]),
+  approach: {
+    palm: { x: 178, y: 440, facing: "W" },
+    statue: { x: 162, y: 468, facing: "W" },
+    ferns: { x: 170, y: 520, facing: "W" },
+    birdcage: { x: 246, y: 394, facing: "N" },
+    seed_tray: { x: 332, y: 392, facing: "N" },
+    fountain: { x: 322, y: 492, facing: "N" },
+    door: { x: 482, y: 374, facing: "N" },
+    dye_bench: { x: 630, y: 380, facing: "N" },
+    tool_locker: { x: 724, y: 400, facing: "N" },
+    wicker_chair: { x: 716, y: 482, facing: "N" },
+    herbarium: { x: 830, y: 460, facing: "N" },
+    orchid_shelf: { x: 908, y: 462, facing: "N" },
+    flower_pots: { x: 792, y: 500, facing: "E" },
+    watering_can: { x: 800, y: 526, facing: "E" },
+  },
+  depth: { yBack: 361, yFront: 540, hBack: 176, hFront: 262 },
+};
+
+export const FLOOR_PLANS: Record<RoomId, FloorPlan> = { study: STUDY_PLAN, lighthouse: LIGHTHOUSE_PLAN, conservatory: CONSERVATORY_PLAN };
 
 export function getFloorPlan(id: RoomId): FloorPlan | undefined {
   return FLOOR_PLANS[id];
