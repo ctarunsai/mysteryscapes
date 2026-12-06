@@ -1,0 +1,34 @@
+{
+ "frameWidth": 288,
+ "frameHeight": 393,
+ "originX": 0.5,
+ "originY": 0.9593,
+ "heightPx": 365,
+ "dirs": [
+  "S",
+  "SW",
+  "W",
+  "NW",
+  "N",
+  "NE",
+  "E",
+  "SE"
+ ],
+ "anims": {
+  "walk": {
+   "frames": 12,
+   "sheet": "engineer_walk.webp",
+   "tint": "engineer_walk_tint.webp"
+  },
+  "idle": {
+   "frames": 4,
+   "sheet": "engineer_idle.webp",
+   "tint": "engineer_idle_tint.webp"
+  },
+  "inspect": {
+   "frames": 5,
+   "sheet": "engineer_inspect.webp",
+   "tint": "engineer_inspect_tint.webp"
+  }
+ }
+}

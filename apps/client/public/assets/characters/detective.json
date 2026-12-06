@@ -1,0 +1,34 @@
+{
+ "frameWidth": 288,
+ "frameHeight": 393,
+ "originX": 0.5,
+ "originY": 0.9644,
+ "heightPx": 368,
+ "dirs": [
+  "S",
+  "SW",
+  "W",
+  "NW",
+  "N",
+  "NE",
+  "E",
+  "SE"
+ ],
+ "anims": {
+  "walk": {
+   "frames": 12,
+   "sheet": "detective_walk.webp",
+   "tint": "detective_walk_tint.webp"
+  },
+  "idle": {
+   "frames": 4,
+   "sheet": "detective_idle.webp",
+   "tint": "detective_idle_tint.webp"
+  },
+  "inspect": {
+   "frames": 5,
+   "sheet": "detective_inspect.webp",
+   "tint": "detective_inspect_tint.webp"
+  }
+ }
+}
