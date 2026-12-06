@@ -29,7 +29,7 @@ export interface AdStats {
 }
 
 /** Interstitials only between rooms (caller), never in a new profile's first rooms, and at most one per 5 min. */
-export function canShowInterstitial(stats: AdStats, now: number, rules = AD_RULES): boolean {
+export function canShowInterstitial(stats: AdStats, now: number, rules: { MIN_INTERSTITIAL_GAP_MS: number; NO_INTERSTITIAL_FIRST_ROOMS: number } = AD_RULES): boolean {
   if (stats.roomsFinished < rules.NO_INTERSTITIAL_FIRST_ROOMS) return false;
   if (stats.lastInterstitialAt && now - stats.lastInterstitialAt < rules.MIN_INTERSTITIAL_GAP_MS) return false;
   return true;

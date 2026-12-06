@@ -13,6 +13,7 @@ export * from "./scoring";
 export * from "./daily";
 export * from "./awards";
 export * from "./share";
+export * from "./feedback";
 export * from "./persistence";
 export * from "./protocol";
 export * from "./presence";
