@@ -20,3 +20,4 @@
 - 00:14 merged to main 9879f91; main CI https://github.com/ctarunsai/mysteryscapes/actions/runs/47687068398 running
 - 00:39 main CI 47687068398 PASSED; Deploy https://github.com/ctarunsai/mysteryscapes/actions/runs/47689561076 exit=0
 - 01:01 2D live (post-deploy 9879f91): 34/35; only failure = leak scan 'non-JSON frame' = heartbeat replies "hb-ack" (confirmed live: sending hb to a fresh room returns "hb-ack"). Scanner now skips exactly hb/hb-ack and still fails (showing the payload) on any other non-JSON frame.
+- 01:27 3D live play-through vs https://mysteryscapes-3d.pages.dev: 64 passed, 1 failed = known 'Lighthouse Shift jog remote anim' flake (same as R2). All 3 rooms escaped; cleanup removed 4/4 test feedback, room closed.
