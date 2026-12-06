@@ -4,3 +4,4 @@
 - 22:57 probes vs LIVE: idle lobby websockets (no traffic) stayed open >5 min (no Cloudflare idle close); 2D guest page frozen 150 s via CDP: host still sees guest connected, 2 chars, resumes fine. So freeze alone doesn't evict on 2D.
 - 23:00 commit: core/server changes (grace 2/5/3 min, presence away, rejoin own seat mid-run, hb auto-response, sync msg, myClueCount/glintAt/glint) + core tests pass
 - 23:01 commit: client Connection rewrite (both) + away rendering 2D/3D
+- 23:03 commit: 2D clue discovery UI

@@ -1,3 +1,4 @@
+/* global WebSocket */
 // Probe: does an idle live WebSocket get closed by Cloudflare? Two players join a lobby, then go quiet.
 const S = process.env.SERVER ?? "https://mysteryscapes-server.ctarunsai.workers.dev";
 const t0 = Date.now(); const T = () => ((Date.now() - t0) / 1000).toFixed(1) + "s";
