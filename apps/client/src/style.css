@@ -523,6 +523,6 @@ body { touch-action: manipulation; } /* no accidental double-tap page zoom; pinc
 .clue-count { margin: 6px 0 8px; padding: 6px 10px; border-radius: 6px; background: rgba(244, 212, 139, 0.12); border: 1px solid rgba(244, 212, 139, 0.35); font-weight: 600; }
 .clue-count.done { background: rgba(120, 200, 140, 0.14); border-color: rgba(120, 200, 140, 0.45); }
 .clue-count.none { font-weight: 500; }
-.split-tip { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 30; max-width: min(460px, 92%); background: rgba(20, 14, 9, 0.94); color: #f1e5c9; border: 1px solid rgba(240, 212, 145, 0.5); border-radius: 10px; padding: 12px 16px; box-shadow: 0 8px 28px rgba(0,0,0,.45); }
+.split-tip { position: absolute; left: 14px; bottom: 14px; z-index: 30; max-width: min(460px, 92%); background: rgba(20, 14, 9, 0.94); color: #f1e5c9; border: 1px solid rgba(240, 212, 145, 0.5); border-radius: 10px; padding: 12px 16px; box-shadow: 0 8px 28px rgba(0,0,0,.45); }
 .split-tip p { margin: 6px 0; }
 .split-tip b { color: #f4d48b; font-size: 16px; }

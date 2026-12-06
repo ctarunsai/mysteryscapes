@@ -310,10 +310,10 @@ export class Closeup {
       );
     } else {
       // Playtest 1: say plainly that an empty spot is normal in a co-op room
-      const split = "Nothing for you here — a teammate may find something.";
+      const split = "Clues are split between you: a teammate may find something here.";
       if (id !== "desk" && id !== "logbook") this.canvas.append(at([480, 470], "cu-empty-card", { testid: "closeup-empty" }, empty, h("small", { class: "cu-empty-split", testid: "closeup-empty-split" }, split)));
       else this.canvas.append(h("span", { testid: "closeup-empty", class: "sr" }, empty, " ", split));
-      this.setCaption(h("span", {}, h("i", {}, empty), " ", h("b", { class: "cu-split-cap" }, split)));
+      this.setCaption(id !== "desk" && id !== "logbook" ? h("i", {}, "Try other spots, and ask your team what they found.") : h("span", {}, h("i", {}, empty), " ", h("b", { class: "cu-split-cap" }, split)));
     }
   }
 

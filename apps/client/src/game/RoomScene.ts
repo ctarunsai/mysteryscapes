@@ -599,11 +599,17 @@ export class RoomScene extends Phaser.Scene {
       const poly = this.layout.hotspots[id];
       if (!poly) continue;
       const c = centroid(poly);
-      const halo = this.add.image(c.x, c.y, "glow").setTint(0xffe7a8).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(90, 90).setAlpha(0).setDepth(24_000);
-      const star = this.add.text(c.x, c.y, "✦", { fontSize: "22px", color: "#fff3c4", stroke: "#6b4a12", strokeThickness: 2 }).setOrigin(0.5).setDepth(24_001).setAlpha(0).setResolution(3);
-      this.marks.push(halo, star);
+      const pts = poly.map(([x, y]) => new Phaser.Geom.Point(x, y));
+      const shape = this.add.graphics().setDepth(23_999).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+      shape.fillStyle(0xffd77a, 0.16).fillPoints(pts, true);
+      shape.lineStyle(2, 0xffe7a8, 0.75).strokePoints(pts, true);
+      const halo = this.add.image(c.x, c.y, "glow").setTint(0xffe7a8).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(150, 150).setAlpha(0).setDepth(24_000);
+      const star = this.add.text(c.x, c.y, "✦", { fontSize: "30px", color: "#fff6d6", stroke: "#7a5414", strokeThickness: 3 }).setOrigin(0.5).setDepth(24_001).setAlpha(0).setResolution(3);
+      this.marks.push(shape, halo, star);
       // fade in slowly so it reads as a discovery nudge, not a flashing arrow
-      this.tweens.add({ targets: [halo, star], alpha: { from: 0, to: 0.9 }, duration: 1800 });
+      this.tweens.add({ targets: [halo, star], alpha: { from: 0, to: 0.95 }, duration: 1800 });
+      this.tweens.add({ targets: shape, alpha: { from: 0, to: 1 }, duration: 1800 });
+      if (!calm) this.tweens.add({ targets: shape, alpha: { from: 1, to: 0.35 }, duration: 1400, yoyo: true, repeat: -1, delay: 1800, ease: "Sine.easeInOut" });
       if (!calm) {
         this.tweens.add({ targets: halo, scale: { from: halo.scale * 0.8, to: halo.scale * 1.15 }, alpha: { from: 0.35, to: 0.75 }, duration: 1400, yoyo: true, repeat: -1, delay: 1800, ease: "Sine.easeInOut" });
         this.tweens.add({ targets: star, angle: 360, duration: 6000, repeat: -1 });
