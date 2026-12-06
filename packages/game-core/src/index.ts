@@ -2,6 +2,8 @@ export * from "./types";
 export * from "./rng";
 export * from "./content/rooms";
 export * from "./content/catalog";
+export * from "./content/floorplans";
+export * from "./movement";
 export * from "./puzzles";
 export * from "./solver";
 export * from "./generator";

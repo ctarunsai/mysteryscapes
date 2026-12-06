@@ -35,7 +35,9 @@ export function toClientView(s: RoomState, playerId: string, wallet: Wallet | nu
       left: p.left,
       isHost: p.id === s.hostId,
       pos: { ...p.pos },
-      pose: p.pose ? { ...p.pose } : null,
+      facing: p.facing ?? "S",
+      anim: p.anim ?? "idle",
+      pose3d: p.pose3d ? { ...p.pose3d } : null,
       inspecting: p.inspecting ?? null,
     })),
     run:

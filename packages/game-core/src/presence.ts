@@ -30,6 +30,8 @@ export const POSE_MIN_INTERVAL_MS = 45; // ~20 Hz ceiling; clients send at 10 Hz
 /** Hard world bound for pose coordinates (sanity clamp, not gameplay bounds). */
 export const POSE_COORD_LIMIT = 1000;
 export const INSPECT_MIN_INTERVAL_MS = 150;
+/** 3D walking speed cap (m/s; clients run at 3). Steps beyond speed × slack × dt are clamped server-side. */
+export const POSE3D_MAX_SPEED = 3.5;
 
 export function normalizeYaw(ry: number): number {
   const TAU = Math.PI * 2;

@@ -1,5 +1,6 @@
 import type { Customization, Fact, PuzzlePublic, RoleId, RoomId, Vec2 } from "./types";
 import type { AnimState, Pose } from "./presence";
+import type { Anim, Facing } from "./movement";
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_MESSAGE_BYTES = 4096;
@@ -17,10 +18,12 @@ export type ClientMessage =
   | { type: "select_room"; roomId: RoomChoice }
   | { type: "start" }
   | { type: "move"; x: number; y: number }
-  /** Free-roam avatar pose (3D / realistic 2D clients). Relayed to teammates, never triggers a full state broadcast. */
-  | { type: "pose"; x: number; z: number; ry: number; anim?: AnimState }
-  /** The player opened (objectId) or closed (null) a close-up. Teammates see THAT you inspect, never what you find. */
-  | { type: "set_inspecting"; objectId: string | null }
+  /** High-frequency position stream for walking characters (~10 Hz). Relayed to everyone as a "pose" event; no full state broadcast. */
+  | { type: "pose"; x: number; y: number; facing: Facing; anim: Anim }
+  /** The player opened (objectId) or closed (null) a close-up view. Teammates see that, never the private content. */
+  | { type: "inspecting"; objectId: string | null }
+  /** 3D client: free-roam pose in metres on the room floor (x right, z towards the camera side), yaw ry. Relayed as "pose3d", no full state broadcast. */
+  | { type: "pose3d"; x: number; z: number; ry: number; anim?: AnimState }
   | { type: "inspect"; objectId: string }
   | { type: "submit"; puzzleId: string; answer: string }
   | { type: "hint"; viaAd?: boolean; viaCoins?: boolean }
@@ -42,9 +45,11 @@ export interface ViewPlayer {
   left: boolean;
   isHost: boolean;
   pos: Vec2;
-  /** Last free-roam pose (optional: absent for classic clients / before the first pose). */
-  pose?: Pose | null;
-  /** Public id of the object this player is looking at in close-up, if any. */
+  /** Optional (added for walking characters); older servers omit them. */
+  facing?: Facing;
+  anim?: Anim;
+  /** Last 3D pose (optional: only 3D clients send it). */
+  pose3d?: Pose | null;
   inspecting?: string | null;
 }
 
@@ -124,6 +129,8 @@ export type GameEvent =
   | { e: "emote"; playerId: string; emote: string }
   | { e: "ping"; playerId: string; objectId: string }
   | { e: "inspect"; playerId: string; objectId: string; found: string[] } // found only populated for the inspector
+  | { e: "pose"; playerId: string; x: number; y: number; facing: Facing; anim: Anim; at: number }
+  | { e: "inspecting"; playerId: string; objectId: string | null }
   | { e: "guess"; playerId: string; puzzleId: string; correct: boolean }
   | { e: "hint"; text: string }
   | { e: "advance"; puzzleIndex: number }
@@ -131,7 +138,7 @@ export type GameEvent =
   | { e: "info"; text: string }
   | { e: "purchase"; ok: boolean; itemId: string; error?: string }
   | { e: "bonus"; coins: number }
-  | { e: "pose"; playerId: string; pose: Pose; t: number }
+  | { e: "pose3d"; playerId: string; pose: Pose; t: number }
   | { e: "inspecting"; playerId: string; objectId: string | null };
 
 /** Server -> client */
