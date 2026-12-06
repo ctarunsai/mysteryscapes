@@ -231,6 +231,7 @@ export class World {
       yaw: this.yaw,
       prompt: this.prompt?.id ?? null,
       closeup: this.closeup?.id ?? null,
+      closeupSettled: !!this.closeup && this.closeupT >= 1,
       remotes: [...this.remotes.entries()].map(([id, r]) => ({ id, x: r.ch.root.position.x, z: r.ch.root.position.z, visible: r.ch.root.visible, anim: r.ch.anim })),
       stats: this.engine.stats,
       cam: { p: this.engine.camera.position.toArray().map((n) => +n.toFixed(2)), t: this.camTarget.toArray().map((n) => +n.toFixed(2)) },

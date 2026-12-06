@@ -57,7 +57,14 @@ async function until(p, pred, what, timeout = 30000) {
   }
   throw new Error(`timeout waiting for ${what}`);
 }
+/** Wait for the camera glide and CSS transitions to settle (SwiftShader frames are slow). */
+async function settle(p) {
+  await p.waitForFunction(() => !window.__ms3d.world?.closeup || window.__ms3d.world.closeupSettled, null, { timeout: 30000 }).catch(() => {});
+  await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity), null, { timeout: 15000 }).catch(() => {});
+  await sleep(400);
+}
 const shot = async (p, name) => {
+  await settle(p);
   await p.screenshot({ path: join(OUT, name) });
   log("  📸", join(OUT, name));
 };
@@ -117,7 +124,11 @@ async function playRoom(roomId, label) {
   const g0 = (await world(guest)).pos;
   await guest.click("[data-testid=stage] canvas", { position: { x: 640, y: 650 } }).catch(() => {});
   await guest.keyboard.down("w");
-  await sleep(2500);
+  for (let i = 0; i < 40; i++) {
+    const g = (await world(guest)).pos;
+    if (Math.hypot(g.x - g0.x, g.z - g0.z) > 0.6) break;
+    await sleep(250);
+  }
   await guest.keyboard.up("w");
   await sleep(1500);
   const g1 = (await world(guest)).pos;
@@ -147,7 +158,7 @@ async function playRoom(roomId, label) {
           await p.evaluate((oid) => window.__ms3d.teleportTo(oid), id);
           await p.evaluate((oid) => window.__ms3d.inspect(oid), id);
         }
-        await p.waitForSelector("[data-testid=closeup-clue], [data-testid=closeup-empty]", { timeout: 10000 });
+        await p.waitForSelector("[data-testid=closeup-clue], [data-testid=closeup-empty]", { timeout: 40000 });
         const clues = await p.$$eval("[data-testid=closeup-clue]", (els) => els.map((e) => e.textContent));
         if (clues.length && !clueShot && pi === 0) {
           clueShot = true;
@@ -183,7 +194,7 @@ async function playRoom(roomId, label) {
     const p = [host, guest][lock % 2];
     await p.evaluate((oid) => window.__ms3d.teleportTo(oid), pub.objectId);
     await p.evaluate((oid) => window.__ms3d.inspect(oid), pub.objectId);
-    await p.waitForSelector("[data-testid=submit-answer]", { timeout: 10000 });
+    await p.waitForSelector("[data-testid=submit-answer]", { timeout: 40000 });
     const t = pub.input.type;
     if (t === "digits") {
       for (let i = 0; i < answer.length; i++) for (let n = 0; n < Number(answer[i]); n++) await p.click(`[data-testid=wheel-up-${i}]`);
