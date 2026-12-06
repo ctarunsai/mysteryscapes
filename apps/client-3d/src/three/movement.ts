@@ -111,6 +111,15 @@ function insideBounds(x: number, z: number, b: Bounds2, inset: number): boolean 
  * position the camera can go before it would enter tall furniture (or leave the camera bounds).
  * The camera is pulled in to just before the first blocked point, so it never clips into a bookcase or cabinet.
  */
+/**
+ * Which inspectable the "E / Tap" prompt names. Distance to the reach point counts most; facing matters less the
+ * closer you stand, so standing on a spot's own reach point always names that spot rather than a neighbour.
+ */
+export function promptScore(dist: number, facingRad: number): number {
+  const near = Math.min(1, Math.max(0.15, dist / 0.7));
+  return dist + Math.abs(facingRad) * 0.35 * near;
+}
+
 export function cameraClearance(
   target: { x: number; y: number; z: number },
   cam: { x: number; y: number; z: number },

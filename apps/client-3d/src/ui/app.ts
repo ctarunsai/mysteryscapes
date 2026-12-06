@@ -30,6 +30,18 @@ const BODY_PREVIEW: Record<string, string> = { classic: "casual-walker", round: 
 const BODY_NAME: Record<string, string> = { classic: "Wren", round: "Hollis", tall: "Margot", tiny: "Pip" };
 const isTouch = () => matchMedia("(pointer: coarse)").matches;
 
+/** Shown while a room downloads: short, useful, no spoilers. */
+export const LOADING_TIPS = [
+  "Tip: every detective holds different clues. Talk it through in chat.",
+  "Tip: a spot glows warm when you're close enough to inspect it.",
+  "Tip: stuck? Spots holding your clues start to glint gold after a while.",
+  "Tip: on a phone, tap the floor to walk there, or use the left thumb pad.",
+  "Tip: press F (or the point button) to ping a spot for your team.",
+  "Tip: hints cost a token, so share what you found before spending one.",
+  "Tip: the notebook (Tab) keeps every clue you've read.",
+  "Tip: choppy? Tap the ⚙ quality button and pick low.",
+];
+
 export class App {
   private profile: LocalProfile = loadProfile();
   private conn: Connection | null = null;
@@ -958,7 +970,7 @@ export class App {
     drawer.append(tabs, drawerBody);
     const closeupLayer = h("div", { class: "closeup-layer", testid: "closeup-layer" });
     const emotes = h("div", { class: "emote-bar" }, ...EMOTES.map((em, i) => h("button", { class: "emote", testid: `emote-${i}`, title: `Emote (${i + 1})`, onclick: () => this.send({ type: "emote", emote: em }) }, em)));
-    const loading = h("div", { class: "loading", testid: "loading" }, h("div", { class: "loading-card" }, h("div", { class: "eyebrow" }, "Opening the case"), h("h2", {}, getRoom(run.roomId).name), h("div", { class: "bar" }, h("span", {})), h("p", { class: "muted small" }, "Polishing the brass…")));
+    const loading = h("div", { class: "loading", testid: "loading" }, h("div", { class: "loading-card" }, h("div", { class: "eyebrow" }, "Opening the case"), h("h2", {}, getRoom(run.roomId).name), h("div", { class: "bar" }, h("span", {})), h("p", { class: "muted small" }, "Polishing the brass…"), h("p", { class: "tip", testid: "loading-tip" }, LOADING_TIPS[Math.floor(Math.random() * LOADING_TIPS.length)])));
     const help = h("div", { class: "help3d" }, isTouch() ? "Left stick to walk · drag to look · tap objects" : "WASD walk · Shift hurry · drag look · E inspect · F point · Tab notebook · Enter chat");
     const stage = h("div", { class: "stage3d", testid: "stage" }, this.canvas!, overlay);
     const playEl = h("div", { class: "play3d" }, stage, hud, prompt, emotes, help, drawer, closeupLayer, loading);
@@ -967,6 +979,13 @@ export class App {
     this.play = { hud, prompt, drawer, tabs, drawerBody, closeupLayer, loading, overlay };
     engine.resize();
     const bar = loading.querySelector<HTMLElement>(".bar span")!;
+    const tipEl = loading.querySelector<HTMLElement>(".tip")!;
+    let tipI = Math.floor(Math.random() * LOADING_TIPS.length);
+    const tipTimer = window.setInterval(() => {
+      if (!loading.isConnected) return window.clearInterval(tipTimer);
+      tipI = (tipI + 1) % LOADING_TIPS.length;
+      tipEl.textContent = LOADING_TIPS[tipI];
+    }, 4000);
     this.assets!.onProgress = (d, t) => (bar.style.width = `${Math.round((d / Math.max(1, t)) * 100)}%`);
     const world = new World(engine, this.assets!, overlay, {
       sendPose: (p) => this.conn?.send({ type: "pose3d", x: p.x, z: p.z, ry: p.ry, anim: p.anim }),
@@ -1374,6 +1393,8 @@ export class App {
     this.closeup = { it, found: it.kind === "hiding" ? null : [], sig: "" };
     this.world.enterCloseup(it.id);
     this.world.enabled = false;
+    if (it.kind === "hiding") audio.paper();
+    else audio.click();
     this.send({ type: "inspecting", objectId: it.id });
     if (it.kind === "hiding") this.send({ type: "inspect", objectId: it.id });
     this.play.closeupLayer?.classList.add("open");

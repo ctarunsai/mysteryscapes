@@ -1,3 +1,4 @@
+import { audio } from "../audio";
 import { vigenereDecrypt, type ClientView, type PuzzlePublic } from "@mysteryscapes/game-core";
 import { h } from "./dom";
 import type { Interactable } from "../three/rooms";
@@ -23,6 +24,14 @@ export function closeupPanel(d: CloseupDeps): HTMLElement {
   const back = h("button", { class: "btn ghost back", testid: "closeup-back", onclick: () => d.close() }, "← Step back (Esc)");
   const head = h("div", { class: "closeup-head" }, h("div", { class: "eyebrow" }, it.kind === "device" ? "Mechanism" : it.kind === "door" ? "Exit" : "Searching"), h("h2", {}, it.label));
   wrap.append(back, head);
+  // tactile sounds for every mechanism control (one delegated listener; the panel is rebuilt on each change)
+  wrap.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest("button");
+    if (!b || b.disabled) return;
+    if (b.classList.contains("wheel-btn")) audio.dial();
+    else if (b.classList.contains("tkey")) audio.key();
+    else if (b.matches(".glyph, .item-card, .tray-cell")) audio.click();
+  });
 
   if (it.kind === "hiding") {
     const mine = view.myClues.filter((c) => c.objectId === it.id);

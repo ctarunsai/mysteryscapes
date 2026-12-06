@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cameraClearance, findPath, walkGrid, type Bounds2, type TallCollider } from "../src/three/movement";
+import { promptScore, cameraClearance, findPath, walkGrid, type Bounds2, type TallCollider } from "../src/three/movement";
 
 const room: Bounds2 = { kind: "rect", minX: -5, maxX: 5, minZ: -4, maxZ: 4 };
 
@@ -41,5 +41,15 @@ describe("tap-to-walk pathing", () => {
     expect(p.length).toBeGreaterThan(0);
     const end = p[p.length - 1];
     expect(Math.abs(end.z)).toBeGreaterThan(0.45);
+  });
+});
+
+describe("prompt scoring", () => {
+  it("standing on a spot's reach point names it even when facing a neighbour", () => {
+    // own spot: 0.05 m away but facing 90° off; neighbour: 0.6 m away, straight ahead
+    expect(promptScore(0.05, Math.PI / 2)).toBeLessThan(promptScore(0.6, 0));
+  });
+  it("from a distance, facing still breaks near-ties", () => {
+    expect(promptScore(1.0, 0)).toBeLessThan(promptScore(0.9, Math.PI / 2));
   });
 });

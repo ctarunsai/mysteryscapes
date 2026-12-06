@@ -7,7 +7,7 @@ import { ROOM_BUILDERS, type BuiltRoom, type Interactable } from "./rooms";
 import { Character, createCharacter } from "./characters";
 import { PoseBuffer } from "./pose-buffer";
 import { makeRng } from "./variation";
-import { angleDelta, cameraClearance, clampToBounds, findPath, moveVector, resolve, shouldSendPose, walkGrid, type Grid } from "./movement";
+import { angleDelta, cameraClearance, clampToBounds, findPath, moveVector, resolve, shouldSendPose, walkGrid, type Grid, promptScore } from "./movement";
 import { enhanceRoom } from "./realism";
 
 const PLAYER_RADIUS = 0.3;
@@ -66,6 +66,32 @@ export class World {
   private lastSent: { x: number; z: number; ry: number; anim: AnimState } | null = null;
   private lastSentAt = 0;
   private prompt: Interactable | null = null;
+  /** Highlighted (prompted) object: private material copies with a warm emissive, and the originals to restore. */
+  private hlMats: THREE.MeshStandardMaterial[] = [];
+  private hlRestore: { mesh: THREE.Mesh; mat: THREE.Material | THREE.Material[] }[] = [];
+
+  private setHighlight(it: Interactable | null): void {
+    for (const r of this.hlRestore) r.mesh.material = r.mat;
+    for (const m of this.hlMats) m.dispose();
+    this.hlMats = [];
+    this.hlRestore = [];
+    if (!it || it.kind === "door") return;
+    let n = 0;
+    it.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || n > 40 || mesh.userData.noRaycast) return;
+      const src = mesh.material;
+      if (Array.isArray(src) || !(src as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
+      if ((src as THREE.MeshStandardMaterial).emissiveMap || (src as THREE.MeshStandardMaterial).emissive.getHex() !== 0) return; // keep lamps/flames glowing as authored
+      const m = (src as THREE.MeshStandardMaterial).clone();
+      m.emissive = new THREE.Color(0xffc477);
+      m.emissiveIntensity = 0.12;
+      this.hlRestore.push({ mesh, mat: src });
+      this.hlMats.push(m);
+      mesh.material = m;
+      n++;
+    });
+  }
   private sparkles = new Map<string, CSS2DObject>();
   private raycaster = new THREE.Raycaster();
   private tmpV2 = new THREE.Vector2();
@@ -503,7 +529,7 @@ export class World {
         const d = Math.hypot(it.reach.x - this.pos.x, it.reach.z - this.pos.z);
         if (d > INTERACT_RANGE) continue;
         const facing = Math.abs(angleDelta(this.yaw, Math.atan2(it.anchor.x - this.pos.x, it.anchor.z - this.pos.z)));
-        const score = d + facing * 0.35;
+        const score = promptScore(d, facing);
         if (score < bestScore) {
           bestScore = score;
           best = it;
@@ -511,8 +537,14 @@ export class World {
       }
     }
     if (best !== this.prompt) {
+      this.setHighlight(best);
       this.prompt = best;
       this.cb.onPrompt(best);
+    }
+    // soft warm rim on the thing the prompt names, so you can see what E / Tap will open
+    if (this.hlMats.length) {
+      const k = 0.1 + 0.06 * Math.sin(performance.now() / 260);
+      for (const m of this.hlMats) m.emissiveIntensity = k;
     }
     // camera
     const cam = this.engine.camera;

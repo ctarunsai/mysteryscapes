@@ -423,3 +423,5 @@ table.lic td:last-child { color: var(--muted, #cbb89a); }
 @media (prefers-reduced-motion: reduce) { .banner .spin { animation: none; } }
 /* realism: cheap lens vignette on low graphics (medium/high do it in the post stack) */
 .stage3d:has(canvas[data-quality="low"])::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 85% 80% at 50% 48%, transparent 55%, rgba(8, 5, 2, 0.42) 100%); }
+
+.loading .tip { margin-top: 14px; font-size: 0.86rem; opacity: 0.85; min-height: 2.4em; max-width: 34ch; margin-inline: auto; }
