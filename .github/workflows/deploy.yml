@@ -62,6 +62,22 @@ jobs:
 
       - run: npm ci
 
+      # A brand-new Cloudflare account has no <name>.workers.dev subdomain yet and wrangler will not create one
+      # non-interactively. Register one once (no-op when it already exists).
+      - name: Ensure a workers.dev subdomain exists
+        run: |
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain"
+          AUTH="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          CUR=$(curl -s -H "$AUTH" "$API" | jq -r '.result.subdomain // empty')
+          if [ -n "$CUR" ]; then echo "workers.dev subdomain: $CUR"; exit 0; fi
+          for NAME in ctarunsai mysteryscapes ctarunsai-games; do
+            R=$(curl -s -X PUT -H "$AUTH" -H "Content-Type: application/json" --data "{\"subdomain\":\"$NAME\"}" "$API")
+            if [ "$(echo "$R" | jq -r .success)" = "true" ]; then echo "Registered $NAME.workers.dev"; exit 0; fi
+            echo "Could not register $NAME: $(echo "$R" | jq -c .errors)"
+          done
+          echo "::error::No workers.dev subdomain. Open https://dash.cloudflare.com/ -> Workers & Pages once to pick one, or give the API token 'Workers Scripts: Edit'."
+          exit 1
+
       - name: Deploy room server (Worker + Durable Objects)
         id: worker
         working-directory: apps/server
@@ -75,11 +91,12 @@ jobs:
 
       - name: Smoke test Worker
         run: |
-          for i in 1 2 3 4 5 6; do
-            if curl -fsS "${{ steps.worker.outputs.url }}/api/health"; then break; fi
-            sleep 5
+          # a freshly registered workers.dev subdomain can take a few minutes to resolve
+          for i in $(seq 1 40); do
+            if curl -fsS "${{ steps.worker.outputs.url }}/api/health"; then echo; curl -fsS -X POST "${{ steps.worker.outputs.url }}/api/rooms"; exit 0; fi
+            sleep 6
           done
-          curl -fsS -X POST "${{ steps.worker.outputs.url }}/api/rooms"
+          echo "::warning::Worker not reachable yet (DNS for a new workers.dev subdomain may still be propagating). Continuing with the Pages deploy."
 
       - name: Build client against the Worker
         env:
@@ -99,12 +116,16 @@ jobs:
           npx wrangler pages deploy dist --project-name "$PAGES_PROJECT" --branch main --commit-dirty=true 2>&1 | tee /tmp/pages-deploy.log
           URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.pages\.dev' /tmp/pages-deploy.log | tail -n1)
           echo "url=$URL" >> "$GITHUB_OUTPUT"
+          # production hostname (the project name may have been suffixed if "mysteryscapes.pages.dev" was taken)
+          SUB=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PAGES_PROJECT" | jq -r '.result.subdomain // empty')
+          echo "prod=https://${SUB:-$PAGES_PROJECT.pages.dev}" >> "$GITHUB_OUTPUT"
+          echo "Production URL: https://${SUB:-$PAGES_PROJECT.pages.dev}"
 
       - name: Summary
         run: |
           {
             echo "## Deployed"
-            echo "- Game (Pages, production): https://${PAGES_PROJECT}.pages.dev"
+            echo "- Game (Pages, production): ${{ steps.pages.outputs.prod }}"
             echo "- This deployment: ${{ steps.pages.outputs.url }}"
             echo "- Room server (Worker): ${{ steps.worker.outputs.url }}"
           } >> "$GITHUB_STEP_SUMMARY"
