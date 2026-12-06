@@ -189,7 +189,11 @@ canvas.gl { display: block; width: 100%; height: 100%; outline: none; touch-acti
 .nametag-badge { font-size: 12px; color: #20160d; background: var(--brass-hi); padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
 .nametag-bubble { order: -1; max-width: 220px; font-size: 14px; color: var(--paper-ink); background: var(--paper); padding: 4px 9px; border-radius: 10px; box-shadow: 0 3px 10px rgba(0,0,0,.5); animation: tin .2s; text-align: center; }
 .sparkle { width: 14px; height: 14px; pointer-events: none; background: radial-gradient(circle, rgba(255,240,200,0.95) 0 15%, rgba(255,215,140,0.5) 30%, transparent 65%); border-radius: 50%; animation: glint 2.4s ease-in-out infinite; }
-.sparkle.done { display: none; }
+.sparkle.done { background: none; animation: none; width: auto; height: auto; }
+.sparkle.done::after { content: "✓"; font: 700 14px/1 system-ui, sans-serif; color: #f4e7c8; text-shadow: 0 0 3px #000, 0 0 6px #000; opacity: .8; }
+.sparkle.mine { width: 30px; height: 30px; background: radial-gradient(circle, rgba(255,250,220,1) 0 12%, rgba(255,214,110,0.75) 28%, rgba(255,190,80,0.25) 50%, transparent 70%); animation: glintMine 1.8s ease-in-out infinite; filter: drop-shadow(0 0 6px rgba(255,210,120,.9)); }
+@keyframes glintMine { 0%, 100% { opacity: .55; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.2); } }
+@media (prefers-reduced-motion: reduce) { .sparkle, .sparkle.mine { animation: none; opacity: .9; } }
 @keyframes glint { 0%, 100% { opacity: .15; transform: scale(.6); } 50% { opacity: 1; transform: scale(1.15); } }
 .ping { font-size: 26px; animation: pingb .6s ease-in-out infinite alternate; filter: drop-shadow(0 0 8px var(--pc)); }
 @keyframes pingb { to { transform: translateY(-8px); } }
@@ -396,3 +400,10 @@ table.lic td:last-child { color: var(--muted, #cbb89a); }
 .nametag.away::before { content: "💤 away"; display: block; font-size: 11px; color: #e9dcc4; background: rgba(20,14,8,.7); padding: 1px 7px; border-radius: 999px; margin-bottom: 2px; animation: zzz 2.4s ease-in-out infinite; }
 @keyframes zzz { 50% { transform: translateY(-3px); opacity: .7; } }
 @media (prefers-reduced-motion: reduce) { .nametag.away::before { animation: none; } }
+
+/* Playtest 1: clue discovery */
+.clue-count { align-self: flex-start; margin-top: 4px; padding: 4px 10px; border-radius: 999px; background: rgba(20,14,9,.72); border: 1px solid rgba(244,212,139,.5); color: #f4e2b4; font-size: 13px; font-weight: 600; pointer-events: none; }
+.clue-count.done { border-color: rgba(120,200,140,.6); color: #cdeccf; }
+.split-tip { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 30; max-width: min(460px, 92%); background: rgba(20,14,9,.94); color: #f1e5c9; border: 1px solid rgba(240,212,145,.5); border-radius: 10px; padding: 12px 16px; box-shadow: 0 8px 28px rgba(0,0,0,.45); }
+.split-tip p { margin: 6px 0; }
+.split-tip b { color: #f4d48b; font-size: 16px; }

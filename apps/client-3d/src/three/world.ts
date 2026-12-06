@@ -191,9 +191,22 @@ export class World {
     }, 3000);
   }
 
-  /** Hiding spots I already searched for the current lock lose their sparkle. */
+  /** Hiding spots I already searched for the current lock swap their sparkle for a small tick. */
   setSearched(mine: Set<string>): void {
     for (const [id, o] of this.sparkles) o.element.classList.toggle("done", mine.has(id));
+  }
+
+  /** Playtest 1: spots holding one of MY unfound clues (sent by the server only after a delay or a hint) glint gold. */
+  setGlint(ids: Set<string>): void {
+    for (const [id, o] of this.sparkles) {
+      o.element.classList.toggle("mine", ids.has(id));
+      if (ids.has(id)) o.element.classList.remove("done");
+    }
+  }
+
+  /** Test hook. */
+  get glinting(): string[] {
+    return [...this.sparkles].filter(([, o]) => o.element.classList.contains("mine")).map(([id]) => id);
   }
 
   /* ---------------- close-ups ---------------- */

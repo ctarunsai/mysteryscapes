@@ -5,3 +5,4 @@
 - 23:00 commit: core/server changes (grace 2/5/3 min, presence away, rejoin own seat mid-run, hb auto-response, sync msg, myClueCount/glintAt/glint) + core tests pass
 - 23:01 commit: client Connection rewrite (both) + away rendering 2D/3D
 - 23:03 commit: 2D clue discovery UI
+- 23:03 commit: 2D clue discovery UI; lint clean
