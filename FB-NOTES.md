@@ -9,3 +9,4 @@
 - 23:04 commit: 3D clue discovery UI
 - 23:06 e2e/playtest1.mjs written (MODE=2d|3d); running 2d
 - 23:11 2D playtest1 e2e PASSED (offline 100 s kept seat; resume 268 ms; glint plant,portrait; empty-spot line; counter 1/2). 3D running.
+- 23:15 main CI 47678043534 passed; Deploy 47680552963 passed (80ac75e). Waiting for R2 live results before merging.

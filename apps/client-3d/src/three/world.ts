@@ -103,6 +103,9 @@ export class World {
       const el = document.createElement("div");
       el.className = "sparkle";
       el.dataset.testid = `sparkle-${id}`;
+      // Playtest 1 fix: CSS2DRenderer positions the OUTER element with an inline transform; a CSS animation on that
+      // same element overrode it and pinned every sparkle to the top-left corner. Animate an inner element instead.
+      el.append(document.createElement("i"));
       const o = new CSS2DObject(el);
       o.position.copy(it.anchor);
       room.scene.add(o);
@@ -179,9 +182,12 @@ export class World {
     const it = this.room?.interactables.get(objectId);
     if (!it || !this.room) return;
     const el = document.createElement("div");
-    el.className = "ping";
+    el.className = "ping-anchor";
+    const inner = document.createElement("div");
+    inner.className = "ping";
+    el.append(inner);
     el.style.setProperty("--pc", color);
-    el.textContent = "❗";
+    inner.textContent = "❗";
     const o = new CSS2DObject(el);
     o.position.copy(it.anchor).add(new THREE.Vector3(0, 0.35, 0));
     this.room.scene.add(o);

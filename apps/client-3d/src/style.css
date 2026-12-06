@@ -188,12 +188,14 @@ canvas.gl { display: block; width: 100%; height: 100%; outline: none; touch-acti
 .nametag-badge:empty, .nametag-bubble:empty { display: none; }
 .nametag-badge { font-size: 12px; color: #20160d; background: var(--brass-hi); padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
 .nametag-bubble { order: -1; max-width: 220px; font-size: 14px; color: var(--paper-ink); background: var(--paper); padding: 4px 9px; border-radius: 10px; box-shadow: 0 3px 10px rgba(0,0,0,.5); animation: tin .2s; text-align: center; }
-.sparkle { width: 14px; height: 14px; pointer-events: none; background: radial-gradient(circle, rgba(255,240,200,0.95) 0 15%, rgba(255,215,140,0.5) 30%, transparent 65%); border-radius: 50%; animation: glint 2.4s ease-in-out infinite; }
-.sparkle.done { background: none; animation: none; width: auto; height: auto; }
-.sparkle.done::after { content: "✓"; font: 700 14px/1 system-ui, sans-serif; color: #f4e7c8; text-shadow: 0 0 3px #000, 0 0 6px #000; opacity: .8; }
-.sparkle.mine { width: 30px; height: 30px; background: radial-gradient(circle, rgba(255,250,220,1) 0 12%, rgba(255,214,110,0.75) 28%, rgba(255,190,80,0.25) 50%, transparent 70%); animation: glintMine 1.8s ease-in-out infinite; filter: drop-shadow(0 0 6px rgba(255,210,120,.9)); }
+.sparkle, .ping-anchor { pointer-events: none; }
+.sparkle > i { display: block; width: 14px; height: 14px; background: radial-gradient(circle, rgba(255,240,200,0.95) 0 15%, rgba(255,215,140,0.5) 30%, transparent 65%); border-radius: 50%; animation: glint 2.4s ease-in-out infinite; }
+.sparkle.done > i { background: none; animation: none; width: auto; height: auto; }
+.sparkle.done > i::after { content: "✓"; font: 700 14px/1 system-ui, sans-serif; color: #f4e7c8; text-shadow: 0 0 3px #000, 0 0 6px #000; opacity: .8; }
+.sparkle.mine > i { width: 34px; height: 34px; background: radial-gradient(circle, rgba(255,250,220,1) 0 12%, rgba(255,214,110,0.8) 28%, rgba(255,190,80,0.3) 50%, transparent 70%); animation: glintMine 1.8s ease-in-out infinite; filter: drop-shadow(0 0 8px rgba(255,210,120,.95)); }
+@keyframes glintMine { 0%, 100% { opacity: .6; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) { .sparkle > i, .sparkle.mine > i { animation: none; opacity: .9; } }
 @keyframes glintMine { 0%, 100% { opacity: .55; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.2); } }
-@media (prefers-reduced-motion: reduce) { .sparkle, .sparkle.mine { animation: none; opacity: .9; } }
 @keyframes glint { 0%, 100% { opacity: .15; transform: scale(.6); } 50% { opacity: 1; transform: scale(1.15); } }
 .ping { font-size: 26px; animation: pingb .6s ease-in-out infinite alternate; filter: drop-shadow(0 0 8px var(--pc)); }
 @keyframes pingb { to { transform: translateY(-8px); } }
