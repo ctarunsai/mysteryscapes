@@ -1,50 +1,84 @@
-import type { PersistenceProvider } from "./types.js";
+import { cosmeticById } from "./content/catalog";
 
-/**
- * In-memory stub persistence. Satisfies the interface for MVP.
- * Swap with Supabase implementation later.
- */
-export class StubPersistence implements PersistenceProvider {
-  private coins = new Map<string, number>();
-  private cosmetics = new Map<string, Set<string>>();
-
-  async getPlayerCoins(playerId: string): Promise<number> {
-    return this.coins.get(playerId) ?? 0;
-  }
-
-  async addCoins(playerId: string, amount: number): Promise<number> {
-    const current = this.coins.get(playerId) ?? 0;
-    const next = current + amount;
-    this.coins.set(playerId, next);
-    return next;
-  }
-
-  async getUnlockedCosmetics(playerId: string): Promise<string[]> {
-    return Array.from(this.cosmetics.get(playerId) ?? []);
-  }
-
-  async unlockCosmetic(
-    playerId: string,
-    cosmeticId: string,
-    cost: number
-  ): Promise<boolean> {
-    const coins = this.coins.get(playerId) ?? 0;
-    if (coins < cost) return false;
-    this.coins.set(playerId, coins - cost);
-    if (!this.cosmetics.has(playerId)) {
-      this.cosmetics.set(playerId, new Set());
-    }
-    this.cosmetics.get(playerId)!.add(cosmeticId);
-    return true;
-  }
+export interface Profile {
+  profileId: string;
+  coins: number;
+  unlocked: string[]; // cosmetic ids
 }
 
-export const COSMETICS_CATALOG = [
-  { id: "hat_crown", name: "Golden Crown", type: "hat", cost: 50 },
-  { id: "hat_wizard", name: "Wizard Hat", type: "hat", cost: 30 },
-  { id: "hat_detective", name: "Detective Cap", type: "hat", cost: 20 },
-  { id: "body_round", name: "Round Body", type: "body", cost: 15 },
-  { id: "body_tall", name: "Tall Body", type: "body", cost: 15 },
-  { id: "color_gold", name: "Gold Color", type: "color", cost: 40 },
-  { id: "color_rainbow", name: "Rainbow Color", type: "color", cost: 60 },
-] as const;
+export interface RunRecord {
+  runId: string;
+  roomCode: string;
+  roomId: string;
+  seed: number; // server-side audit only, never sent to clients
+  generatorVersion: string;
+  attempt: number;
+  fallback: boolean;
+  playerCount: number;
+  startedAt: number;
+  finishedAt: number;
+  escaped: boolean;
+  stars: number;
+  score: number;
+}
+
+export type PurchaseResult = { ok: true; profile: Profile } | { ok: false; profile: Profile; error: string };
+
+/**
+ * Persistence boundary. MVP: in-memory (game-core) and JSON file (Node server) / Durable Object storage (Cloudflare).
+ * Later: Supabase (Postgres) implementation of the same interface.
+ */
+export interface ProfileStore {
+  get(profileId: string): Promise<Profile>;
+  addCoins(profileId: string, amount: number, reason: string): Promise<Profile>;
+  purchase(profileId: string, itemId: string): Promise<PurchaseResult>;
+  recordRun(record: RunRecord): Promise<void>;
+}
+
+/** Shared purchase rule so every store behaves identically. Mutates and returns the profile. */
+export function applyPurchase(profile: Profile, itemId: string): PurchaseResult {
+  const item = cosmeticById(itemId);
+  if (!item) return { ok: false, profile, error: "Unknown item" };
+  if (item.cost === 0 || profile.unlocked.includes(itemId)) return { ok: false, profile, error: "Already owned" };
+  if (profile.coins < item.cost) return { ok: false, profile, error: "Not enough coins" };
+  profile.coins -= item.cost;
+  profile.unlocked = [...profile.unlocked, itemId];
+  return { ok: true, profile };
+}
+
+export function isValidProfileId(id: unknown): id is string {
+  return typeof id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(id);
+}
+
+export class MemoryProfileStore implements ProfileStore {
+  protected profiles = new Map<string, Profile>();
+  readonly runs: RunRecord[] = [];
+
+  async get(profileId: string): Promise<Profile> {
+    let p = this.profiles.get(profileId);
+    if (!p) {
+      p = { profileId, coins: 0, unlocked: [] };
+      this.profiles.set(profileId, p);
+    }
+    return { ...p, unlocked: [...p.unlocked] };
+  }
+
+  async addCoins(profileId: string, amount: number, reason: string): Promise<Profile> {
+    void reason;
+    const p = await this.get(profileId);
+    p.coins = Math.max(0, p.coins + Math.floor(amount));
+    this.profiles.set(profileId, p);
+    return { ...p };
+  }
+
+  async purchase(profileId: string, itemId: string): Promise<PurchaseResult> {
+    const p = await this.get(profileId);
+    const res = applyPurchase(p, itemId);
+    if (res.ok) this.profiles.set(profileId, res.profile);
+    return res;
+  }
+
+  async recordRun(record: RunRecord): Promise<void> {
+    this.runs.push(record);
+  }
+}

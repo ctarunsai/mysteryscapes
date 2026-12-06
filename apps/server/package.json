@@ -1,24 +1,28 @@
 {
   "name": "@mysteryscapes/server",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "private": true,
   "type": "module",
-  "main": "./dist/index.js",
+  "description": "Authoritative room server. Same RoomSession runs in Node (ws) for dev/tests and in a Cloudflare Durable Object for free deployment.",
   "scripts": {
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
-    "dev": "tsx watch src/local-server.ts",
-    "deploy": "wrangler deploy",
-    "test": "vitest run"
+    "dev": "tsx watch src/node/main.ts",
+    "build": "esbuild src/node/main.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/server.mjs --external:ws",
+    "start": "node dist/server.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.worker.json",
+    "test": "vitest run",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "wrangler deploy"
   },
   "dependencies": {
-    "ws": "^8.17.0",
-    "@mysteryscapes/game-core": "*"
+    "@mysteryscapes/game-core": "*",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
-    "@types/ws": "^8.5.10",
-    "tsx": "^4.11.0",
-    "vitest": "^1.6.0",
-    "@cloudflare/workers-types": "^4.20240512.0",
-    "wrangler": "^3.57.0"
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.0",
+    "wrangler": "^4.50.0"
   }
 }
