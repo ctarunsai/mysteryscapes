@@ -65,8 +65,13 @@ async function playRoom2d(pages, roomId, tag) {
   const before = (await chars(host)).find((c) => c.id === me0);
   await host.locator("[data-testid=stage] canvas").click({ position: { x: 5, y: 5 } }).catch(() => {});
   await host.keyboard.down("a");
-  await sleep(1500);
-  const midAnim = (await chars(host)).find((c) => c.id === me0).anim;
+  // sample the walk animation early and keep the best one: after ~1.5 s the character can reach a wall and idle (CI flake)
+  let midAnim = "";
+  for (let t = 0; t < 6 && midAnim !== "walk"; t++) {
+    await sleep(250);
+    midAnim = (await chars(host)).find((c) => c.id === me0).anim;
+  }
+  await sleep(300);
   await host.keyboard.down("w");
   await sleep(450);
   await shot(p2, `${tag}-02-teammate-walking.png`);
