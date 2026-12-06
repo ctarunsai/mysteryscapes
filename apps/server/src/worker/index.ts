@@ -62,17 +62,51 @@ export class ProfileDO extends DurableObject<Env> {
   }
 }
 
+const IDLE_DELETE_MS = 30 * 60_000; // empty room storage is wiped after 30 min with no sockets
+const EXPIRY_CHECK_MS = 5_000;
+const SNAPSHOT_DEBOUNCE_MS = 1_500;
+
+interface Attachment {
+  playerId: string | null;
+}
+
+/**
+ * One Durable Object per room. Uses the WebSocket Hibernation API (ctx.acceptWebSocket) so idle rooms
+ * don't accrue duration charges, alarms instead of intervals for reconnect expiry, debounced snapshots,
+ * and deleteAll() once a room has been empty for a while.
+ */
 export class RoomDO extends DurableObject<Env> {
   private session: RoomSession | null = null;
-  private ticker: ReturnType<typeof setInterval> | null = null;
+  private conns = new Map<WebSocket, Conn>();
+  private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       const code = await ctx.storage.get<string>("code");
+      if (!code) return;
       const snap = await ctx.storage.get<RoomState>("state");
-      if (code) this.session = this.makeSession(code, snap);
+      this.session = this.makeSession(code, snap);
+      // Re-attach sockets that survived hibernation.
+      for (const ws of ctx.getWebSockets()) {
+        const att = (ws.deserializeAttachment() as Attachment | null) ?? { playerId: null };
+        this.session.connect(this.connFor(ws), att.playerId);
+      }
+      if (snap) this.session.reconcileConnections();
     });
+  }
+
+  private connFor(ws: WebSocket): Conn {
+    let c = this.conns.get(ws);
+    if (!c) {
+      c = {
+        send: (d) => ws.send(d),
+        close: (code, reason) => ws.close(code ?? 1000, reason),
+        bind: (playerId) => ws.serializeAttachment({ playerId } satisfies Attachment),
+      };
+      this.conns.set(ws, c);
+    }
+    return c;
   }
 
   private makeSession(code: string, snap?: RoomState) {
@@ -84,11 +118,41 @@ export class RoomDO extends DurableObject<Env> {
         randomHex,
         random: randomFloat,
         log: (m, d) => console.log(m, d ?? ""),
-        // Snapshot so a room survives Durable Object eviction/restarts (reconnects keep working).
-        onChange: (s) => void this.ctx.storage.put("state", s),
+        onChange: () => this.scheduleSnapshot(),
       },
       snap,
+      false,
     );
+  }
+
+  /** Debounced: many rapid changes (moves, searches) become one storage write. */
+  private scheduleSnapshot(): void {
+    if (this.snapshotTimer) return;
+    this.snapshotTimer = setTimeout(() => {
+      this.snapshotTimer = null;
+      if (this.session) void this.ctx.storage.put("state", this.session.state);
+    }, SNAPSHOT_DEBOUNCE_MS);
+  }
+
+  private async scheduleAlarm(): Promise<void> {
+    if (!this.session) return;
+    const sockets = this.ctx.getWebSockets().length;
+    const when = this.session.hasPendingDisconnects ? Date.now() + EXPIRY_CHECK_MS : sockets === 0 ? Date.now() + IDLE_DELETE_MS : null;
+    if (when) await this.ctx.storage.setAlarm(when);
+  }
+
+  async alarm(): Promise<void> {
+    if (!this.session) return;
+    this.session.tick();
+    if (this.ctx.getWebSockets().length === 0 && Date.now() - this.session.lastActivity >= IDLE_DELETE_MS - 1000) {
+      // Room finished / abandoned: free all storage.
+      if (this.snapshotTimer) clearTimeout(this.snapshotTimer);
+      this.snapshotTimer = null;
+      this.session = null;
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    await this.scheduleAlarm();
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -98,6 +162,7 @@ export class RoomDO extends DurableObject<Env> {
       if (this.session) return new Response("exists", { status: 409 });
       await this.ctx.storage.put("code", code);
       this.session = this.makeSession(code);
+      await this.ctx.storage.setAlarm(Date.now() + IDLE_DELETE_MS); // never joined -> cleaned up
       return new Response("ok");
     }
     if (url.pathname === "/info") {
@@ -109,18 +174,36 @@ export class RoomDO extends DurableObject<Env> {
     if (!this.session) return new Response("No such room", { status: 404 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    server.accept();
-    const session = this.session;
-    const conn: Conn = { send: (d) => server.send(d), close: (c, r) => server.close(c ?? 1000, r) };
-    session.connect(conn);
-    server.addEventListener("message", (ev) => void session.receive(conn, typeof ev.data === "string" ? ev.data : ""));
-    const onClose = () => {
-      void session.disconnect(conn);
-    };
-    server.addEventListener("close", onClose);
-    server.addEventListener("error", onClose);
-    if (!this.ticker) this.ticker = setInterval(() => this.session?.tick(), 1000);
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ playerId: null } satisfies Attachment);
+    this.session.connect(this.connFor(server));
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (!this.session) return ws.close(4004, "room closed");
+    await this.session.receive(this.connFor(ws), typeof message === "string" ? message : "");
+    await this.scheduleAlarm();
+  }
+
+  async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean): Promise<void> {
+    await this.dropSocket(ws);
+    try {
+      ws.close(code === 1005 ? 1000 : code, "closing");
+    } catch {
+      /* already closed */
+    }
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    await this.dropSocket(ws);
+  }
+
+  private async dropSocket(ws: WebSocket): Promise<void> {
+    const c = this.conns.get(ws);
+    this.conns.delete(ws);
+    if (c && this.session) await this.session.disconnect(c);
+    await this.scheduleAlarm();
   }
 }
 

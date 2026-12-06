@@ -5,3 +5,5 @@ dist/
 *.tsbuildinfo
 .turbo/
 coverage/
+e2e/screenshots/
+test-results/

@@ -127,7 +127,11 @@ export class App {
     const name = (id: string) => this.view?.players.find((p) => p.id === id)?.customization.name ?? "Someone";
     switch (e.e) {
       case "chat":
-        return; // state update follows
+        if (this.view && !this.view.chat.some((c) => c.id === e.entry.id)) {
+          this.view.chat = [...this.view.chat.slice(-49), e.entry];
+          this.renderChat(this.view);
+        }
+        return;
       case "emote":
         this.scene?.showEmote(e.playerId, e.emote);
         if (this.screen !== "playing") this.toast(`${name(e.playerId)} ${e.emote}`);

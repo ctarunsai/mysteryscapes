@@ -12,6 +12,8 @@ import {
 export interface Conn {
   send(data: string): void;
   close(code?: number, reason?: string): void;
+  /** Called when the socket is bound to a player (e.g. Durable Objects store it as a hibernation attachment). */
+  bind?(playerId: string): void;
 }
 
 export interface SessionDeps {
@@ -30,10 +32,10 @@ export class RoomSession {
   private queue: Promise<void> = Promise.resolve();
   lastActivity: number;
 
-  constructor(readonly code: string, private deps: SessionDeps, restored?: RoomState) {
+  constructor(readonly code: string, private deps: SessionDeps, restored?: RoomState, markAllDisconnected = true) {
     this.state = restored ?? createRoom(code, deps.now());
     this.lastActivity = deps.now();
-    if (restored) {
+    if (restored && markAllDisconnected) {
       // After a restart nobody is connected yet; start their grace periods now.
       for (const p of this.state.players) if (p.connected) setConnected(this.state, p.id, false, deps.now());
     }
@@ -43,9 +45,20 @@ export class RoomSession {
     return this.conns.size;
   }
 
-  connect(conn: Conn): void {
-    this.conns.set(conn, null);
+  connect(conn: Conn, playerId: string | null = null): void {
+    this.conns.set(conn, playerId);
     this.lastActivity = this.deps.now();
+  }
+
+  /** Players currently in their reconnect grace period (hosts use this to schedule expiry alarms). */
+  get hasPendingDisconnects(): boolean {
+    return this.state.players.some((p) => !p.left && !p.connected && p.disconnectedAt !== null);
+  }
+
+  /** After a host restart/hibernation: mark players without a live socket as disconnected. */
+  reconcileConnections(): void {
+    const live = new Set(this.conns.values());
+    for (const p of this.state.players) if (p.connected && !live.has(p.id)) setConnected(this.state, p.id, false, this.deps.now());
   }
 
   /** Raw frame from a socket. Processed strictly in order. */
@@ -177,6 +190,7 @@ export class RoomSession {
         return;
       }
       this.conns.set(conn, playerId);
+      conn.bind?.(playerId);
       this.sendTo(conn, { type: "welcome", playerId, token, roomCode: this.code, protocol: PROTOCOL_VERSION });
       return this.apply(conn, r);
     }
@@ -193,6 +207,7 @@ export class RoomSession {
         old.close(4001, "replaced by a newer connection");
       }
       this.conns.set(conn, p.id);
+      conn.bind?.(p.id);
       await this.loadWallet(p.profileId);
       this.sendTo(conn, { type: "welcome", playerId: p.id, token: p.token, roomCode: this.code, protocol: PROTOCOL_VERSION });
       return this.apply(conn, setConnected(this.state, p.id, true, now));

@@ -1,0 +1,110 @@
+name: Deploy
+
+# Runs after the CI workflow succeeds on main (or manually). Deploys:
+#   1) the room server  -> Cloudflare Workers + SQLite Durable Objects (wrangler deploy)
+#   2) the web client   -> Cloudflare Pages project "mysteryscapes", built with VITE_SERVER_URL = the Worker URL
+# Skips cleanly (no failure) until the repo secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID exist.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  PAGES_PROJECT: mysteryscapes
+
+jobs:
+  gate:
+    name: Check CI result and secrets
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Cloudflare secrets not set (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID). Skipping deploy."
+          fi
+
+  deploy:
+    name: Deploy Worker + Pages
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      - name: Deploy room server (Worker + Durable Objects)
+        id: worker
+        working-directory: apps/server
+        run: |
+          set -o pipefail
+          npx wrangler deploy 2>&1 | tee /tmp/wrangler-deploy.log
+          URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' /tmp/wrangler-deploy.log | head -n1)
+          if [ -z "$URL" ]; then echo "::error::Could not find the workers.dev URL in wrangler output (is a workers.dev subdomain registered for the account?)"; exit 1; fi
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Worker URL: $URL"
+
+      - name: Smoke test Worker
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "${{ steps.worker.outputs.url }}/api/health"; then break; fi
+            sleep 5
+          done
+          curl -fsS -X POST "${{ steps.worker.outputs.url }}/api/rooms"
+
+      - name: Build client against the Worker
+        env:
+          VITE_SERVER_URL: ${{ steps.worker.outputs.url }}
+          VITE_AD_PROVIDER: none # switch to crazygames / poki / adsense once approved (see docs/ADS.md)
+        run: npm run build -w @mysteryscapes/client
+
+      - name: Ensure Pages project exists
+        run: npx wrangler pages project create "$PAGES_PROJECT" --production-branch main || echo "Pages project already exists (ok)"
+        working-directory: apps/client
+
+      - name: Deploy client to Cloudflare Pages
+        id: pages
+        working-directory: apps/client
+        run: |
+          set -o pipefail
+          npx wrangler pages deploy dist --project-name "$PAGES_PROJECT" --branch main --commit-dirty=true 2>&1 | tee /tmp/pages-deploy.log
+          URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.pages\.dev' /tmp/pages-deploy.log | tail -n1)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        run: |
+          {
+            echo "## Deployed"
+            echo "- Game (Pages, production): https://${PAGES_PROJECT}.pages.dev"
+            echo "- This deployment: ${{ steps.pages.outputs.url }}"
+            echo "- Room server (Worker): ${{ steps.worker.outputs.url }}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -16,7 +16,7 @@
     "test": "npm run test --workspaces --if-present",
     "test:unit": "npm run test -w @mysteryscapes/game-core",
     "test:integration": "npm run test -w @mysteryscapes/server",
-    "test:e2e": "node e2e/play-through.mjs",
+    "test:e2e": "node --import tsx e2e/play-through.mjs",
     "check": "npm run lint && npm run typecheck && npm test"
   },
   "devDependencies": {
@@ -26,7 +26,8 @@
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.74.0",
     "vitest": "^3.2.0",
-    "playwright": "^1.57.0"
+    "playwright": "^1.57.0",
+    "tsx": "^4.19.0"
   },
   "engines": {
     "node": ">=20"
