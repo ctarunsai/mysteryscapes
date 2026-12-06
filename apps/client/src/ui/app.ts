@@ -39,8 +39,8 @@ export class App {
   private stageWrap: HTMLElement | null = null;
   private playParts: Record<string, HTMLElement> = {};
   private currentPuzzleId: string | null = null;
-  private clueSig = "";
-  private hintSig = "";
+  private clueSig = "\u0000";
+  private hintSig = "\u0000";
   private timerHandle = 0;
   private modal: HTMLElement | null = null;
   private closeup: Closeup | null = null;
@@ -81,6 +81,9 @@ export class App {
       },
       get near() {
         return sceneHook()?.nearObject ?? null;
+      },
+      get fps() {
+        return sceneHook()?.game.loop.actualFps ?? 0;
       },
       get mood() {
         return sceneHook()?.moodName ?? "";
@@ -302,7 +305,7 @@ export class App {
       this.stageWrap = null;
       window.clearInterval(this.timerHandle);
       this.currentPuzzleId = null;
-      this.clueSig = this.hintSig = "";
+      this.clueSig = this.hintSig = "\u0000";
       audio.setAmbience(null);
     }
     return true;

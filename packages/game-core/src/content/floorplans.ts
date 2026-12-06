@@ -33,7 +33,7 @@ const STUDY_PLAN: FloorPlan = {
     globe: { x: 846, y: 486, facing: "E" },
     rug: { x: 560, y: 452, facing: "S" },
   },
-  depth: { yBack: 330, yFront: 540, hBack: 200, hFront: 300 },
+  depth: { yBack: 330, yFront: 540, hBack: 186, hFront: 272 },
 };
 
 const LIGHTHOUSE_PLAN: FloorPlan = {
@@ -62,7 +62,7 @@ const LIGHTHOUSE_PLAN: FloorPlan = {
     ropes: { x: 382, y: 478, facing: "N" },
     sea_chest: { x: 168, y: 508, facing: "N" },
   },
-  depth: { yBack: 350, yFront: 540, hBack: 190, hFront: 280 },
+  depth: { yBack: 350, yFront: 540, hBack: 180, hFront: 262 },
 };
 
 export const FLOOR_PLANS: Record<RoomId, FloorPlan> = { study: STUDY_PLAN, lighthouse: LIGHTHOUSE_PLAN };

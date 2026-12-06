@@ -412,9 +412,14 @@ export class RoomScene extends Phaser.Scene {
 
   /* ---------------- per-frame ---------------- */
 
-  update(_t: number, dtMs: number): void {
+  private lastFrame = 0;
+
+  update(): void {
+    // wall-clock dt (Phaser's smoothed delta under-reports on slow frames, which made walking crawl)
+    const nowMs = performance.now();
+    const dt = this.lastFrame ? Math.min(0.15, (nowMs - this.lastFrame) / 1000) : 0;
+    this.lastFrame = nowMs;
     if (!this.me || !this.plan) return;
-    const dt = Math.min(0.05, dtMs / 1000);
     const me = this.me;
     let moving = false;
     // keyboard steering overrides click paths

@@ -12,7 +12,7 @@ import { deduceAnswer, getRoom, FLOOR_PLANS } from "../packages/game-core/src/in
 import { root, log, sleep, stats, check, startServer, view, waitView, shot, setShotDir, collectFacts } from "./lib.mjs";
 
 setShotDir(process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots-2d"));
-const hook = (page, expr) => page.evaluate(expr);
+const hook = (page, expr, arg) => page.evaluate(expr, arg);
 const chars = (page) => hook(page, () => window.__mysteryscapes.chars);
 
 async function closeupOpen(page, objectId, timeout = 20000) {
@@ -58,14 +58,14 @@ async function playRoom2d(pages, roomId, tag) {
   const before = (await chars(host)).find((c) => c.id === me0);
   await host.locator("[data-testid=stage] canvas").click({ position: { x: 5, y: 5 } }).catch(() => {});
   await host.keyboard.down("a");
-  await sleep(700);
+  await sleep(1500);
   const midAnim = (await chars(host)).find((c) => c.id === me0).anim;
   await host.keyboard.down("w");
   await sleep(450);
   await shot(p2, `${tag}-02-teammate-walking.png`);
   await host.keyboard.up("w");
   await host.keyboard.up("a");
-  await sleep(700);
+  await sleep(1500);
   const after = (await chars(host)).find((c) => c.id === me0);
   check(midAnim === "walk" && Math.hypot(after.x - before.x, after.y - before.y) > 40, `${tag}: WASD walks the character (${Math.round(before.x)},${Math.round(before.y)} → ${Math.round(after.x)},${Math.round(after.y)})`);
   const seen = (await chars(p2)).find((c) => c.id === me0);
@@ -76,14 +76,15 @@ async function playRoom2d(pages, roomId, tag) {
   const s = box.width / 960;
   const you2 = (await view(p2)).you;
   await p2.mouse.click(box.x + 300 * s, box.y + 500 * s);
-  await sleep(2500);
+  await p2.waitForFunction((id) => { const c = window.__mysteryscapes.chars.find((x) => x.id === id); return c && Math.hypot(c.x - 300, c.y - 500) < 20; }, you2, { timeout: 15000 }).catch(() => {});
   const c2 = (await chars(p2)).find((c) => c.id === you2);
   check(Math.hypot(c2.x - 300, c2.y - 500) < 20, `${tag}: click-to-walk reaches the clicked floor spot (${Math.round(c2.x)},${Math.round(c2.y)})`);
 
   // --- depth: p3 walks behind furniture (desk / sea chest)
   const behind = roomId === "study" ? { x: 380, y: 336 } : { x: 170, y: 392 };
   await hook(p3, (b) => window.__mysteryscapes.walkTo(b.x, b.y), behind);
-  await sleep(4500);
+  await p3.waitForFunction((b) => { const v = window.__mysteryscapes.view; const c = window.__mysteryscapes.chars.find((x) => x.id === v.you); return c && Math.hypot(c.x - b.x, c.y - b.y) < 12; }, behind, { timeout: 20000 }).catch(() => {});
+  await sleep(1500);
   await shot(host, `${tag}-03-depth-behind-furniture.png`);
 
   // --- Press E prompt: host walks to the desk / logbook, sees the prompt, presses E, reads the paper
@@ -204,7 +205,8 @@ async function main() {
     await host.click("[data-testid=room-select-lighthouse]");
     for (const p of pages) {
       await waitView(p, (v) => v.phase === "lobby", "lobby");
-      if (!(await view(p)).players.find((x) => x.id === (await view(p)).you).ready) await p.click("[data-testid=ready]");
+      const pv = await view(p);
+      if (!pv.players.find((x) => x.id === pv.you).ready) await p.click("[data-testid=ready]");
     }
     await waitView(host, (v) => v.players.every((p) => p.ready) && v.selectedRoom === "lighthouse", "ready 2");
     await host.click("[data-testid=start]");

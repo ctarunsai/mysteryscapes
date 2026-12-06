@@ -29,8 +29,8 @@ export function fabricTint(colorId: string): number {
   const hex = colorHex(colorId).replace("#", "");
   const n = parseInt(hex.length === 3 ? hex.split("").map((c) => c + c).join("") : hex, 16);
   const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-  const mix = (c: number, grey: number) => Math.round(c * 0.72 + grey * 0.28);
-  return (mix(r, 150) << 16) | (mix(g, 140) << 8) | mix(b, 128);
+  const mix = (c: number, grey: number) => Math.round(c * 0.5 + grey * 0.5);
+  return (mix(r, 120) << 16) | (mix(g, 110) << 8) | mix(b, 98);
 }
 
 export function cssColor(n: number): string {
