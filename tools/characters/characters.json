@@ -1,0 +1,103 @@
+{
+  "detective": {
+    "macro": {
+      "gender": 1.0,
+      "age": 0.64,
+      "muscle": 0.5,
+      "weight": 0.55,
+      "proportions": 0.6,
+      "height": 0.55,
+      "race": {
+        "asian": 0.45,
+        "caucasian": 0.25,
+        "african": 0.3
+      }
+    },
+    "skin": "middleage_asian_male",
+    "hair": "short02",
+    "eyebrows": "eyebrow001",
+    "eyes": "brown",
+    "clothes": [
+      "male_elegantsuit01",
+      "shoes02"
+    ],
+    "tint": "male_elegantsuit01",
+    "skin_tint": [
+      0.8,
+      0.62,
+      0.5
+    ]
+  },
+  "engineer": {
+    "macro": {
+      "gender": 0.0,
+      "age": 0.52,
+      "muscle": 0.55,
+      "weight": 0.45,
+      "proportions": 0.6,
+      "height": 0.45,
+      "race": {
+        "asian": 0.9,
+        "caucasian": 0.1,
+        "african": 0.0
+      }
+    },
+    "skin": "young_asian_female",
+    "hair": "ponytail01",
+    "eyebrows": "eyebrow010",
+    "eyes": "brown",
+    "clothes": [
+      "male_worksuit01",
+      "shoes05"
+    ],
+    "tint": "male_worksuit01"
+  },
+  "navigator": {
+    "macro": {
+      "gender": 1.0,
+      "age": 0.6,
+      "muscle": 0.6,
+      "weight": 0.5,
+      "proportions": 0.6,
+      "height": 0.6,
+      "race": {
+        "asian": 0.0,
+        "caucasian": 0.05,
+        "african": 0.95
+      }
+    },
+    "skin": "middleage_african_male",
+    "hair": "short04",
+    "eyebrows": "eyebrow002",
+    "eyes": "brown",
+    "clothes": [
+      "male_casualsuit03",
+      "shoes03"
+    ],
+    "tint": "male_casualsuit03"
+  },
+  "medium": {
+    "macro": {
+      "gender": 0.0,
+      "age": 0.74,
+      "muscle": 0.4,
+      "weight": 0.55,
+      "proportions": 0.55,
+      "height": 0.45,
+      "race": {
+        "asian": 0.05,
+        "caucasian": 0.95,
+        "african": 0.0
+      }
+    },
+    "skin": "old_caucasian_female",
+    "hair": "long01",
+    "eyebrows": "eyebrow007",
+    "eyes": "bluegreen",
+    "clothes": [
+      "female_elegantsuit01",
+      "shoes06"
+    ],
+    "tint": "female_elegantsuit01"
+  }
+}

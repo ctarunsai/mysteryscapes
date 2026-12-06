@@ -1,17 +1,24 @@
 import {
   COSMETICS, EMOTES, QUICK_PHRASES, ROLES, ROOMS, ROOM_IDS, HINT_COIN_COST, MAX_PLAYERS, getRoom, colorHex,
-  type ClientView, type Customization, type GameEvent, type ServerMessage, type CosmeticItem,
+  type ClientView, type Customization, type GameEvent, type ServerMessage, type CosmeticItem, type RoleId,
 } from "@mysteryscapes/game-core";
 import { h, clear, fmtTime } from "./dom";
-import { puzzleWidget } from "./widgets";
-import { avatarCanvas } from "../avatar";
+import { Closeup, clueHand } from "./closeup";
+import { portrait } from "./portrait";
 import { Connection, createRoom, roomExists, type NetStatus } from "../net";
 import { loadProfile, saveProfile, type LocalProfile } from "../profile";
 import { INVITE_CODE } from "../config";
 import { createGame, type RoomScene } from "../game/RoomScene";
+import { loadCharacterMeta } from "../game/characters";
+import { LAYOUTS } from "../game/layouts";
+import { audio } from "../audio";
 import type { AdManager } from "../ads";
 
 type Screen = "menu" | "lobby" | "playing" | "results";
+type ToastKind = "info" | "good" | "warn" | "hint";
+
+const ROLE_COLORS: Record<RoleId, string> = { detective: "#c9a46a", engineer: "#7fb0c9", navigator: "#8fc98a", medium: "#c39ad6" };
+const isTouch = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
 export class App {
   private profile: LocalProfile = loadProfile();
@@ -20,25 +27,35 @@ export class App {
   private clockSkew = 0; // serverNow - Date.now()
   private screen: Screen | null = null;
   private root: HTMLElement;
-  private toastBox = h("div", { class: "toasts", testid: "toasts" });
+  private toastBox = h("div", { class: "ticker", testid: "toasts", role: "status", "aria-live": "polite" });
+  private toastQueue: { text: string; kind: ToastKind }[] = [];
+  private toastBusy = false;
   private statusBadge = h("div", { class: "net-status", testid: "net-status" });
   private chatPanel: HTMLElement;
   private chatLog = h("div", { class: "chat-log", testid: "chat-log" });
-  private chatInput = h("input", { class: "chat-input", testid: "chat-input", placeholder: "Say something…", maxlength: 200 });
+  private chatInput = h("input", { class: "chat-input", testid: "chat-input", placeholder: "Say something to your team…", maxlength: 200 });
   private scene: RoomScene | null = null;
   private game: { destroy(removeCanvas: boolean): void } | null = null;
-  private stage: HTMLElement | null = null;
+  private stageWrap: HTMLElement | null = null;
   private playParts: Record<string, HTMLElement> = {};
   private currentPuzzleId: string | null = null;
   private clueSig = "";
   private hintSig = "";
   private timerHandle = 0;
   private modal: HTMLElement | null = null;
+  private closeup: Closeup | null = null;
+  private prompt = h("button", { class: "inspect-prompt", testid: "inspect-prompt", hidden: true });
+  private solvedObjects = new Set<string>();
+  private lastRun: { runId: string; objectId: string | null; index: number } | null = null;
+  private muteBtns: HTMLButtonElement[] = [];
 
   constructor(mount: HTMLElement, private ads: AdManager) {
     this.root = h("div", { class: "app" });
     mount.append(this.root, this.toastBox, this.statusBadge);
-    this.chatInput.addEventListener("keydown", (e) => e.key === "Enter" && this.sendChat());
+    this.chatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") this.sendChat();
+      e.stopPropagation();
+    });
     this.chatPanel = h(
       "section",
       { class: "panel chat" },
@@ -47,15 +64,29 @@ export class App {
       h("div", { class: "row" }, this.chatInput, h("button", { class: "btn", testid: "chat-send", onclick: () => this.sendChat() }, "Send")),
       h("div", { class: "quick" }, ...QUICK_PHRASES.map((q, i) => h("button", { class: "chip small", testid: `quick-${i}`, onclick: () => this.send({ type: "chat", text: q, quick: true }) }, q))),
     );
+    this.prompt.addEventListener("click", () => this.scene?.tryInspect());
+    audio.onChange = () => this.muteBtns.forEach((b) => this.paintMute(b));
     ads.onAdStart = () => document.body.classList.add("ad-playing");
     ads.onAdEnd = () => document.body.classList.remove("ad-playing");
-    // test/debug hook (read-only state + simulated network drop)
+    // test/debug hook (read-only state + simulated network drop + scene helpers for e2e)
     const getView = () => this.view;
     const drop = () => this.conn?.dropForTest();
+    const sceneHook = () => this.scene;
     (window as unknown as { __mysteryscapes: unknown }).__mysteryscapes = {
       get view() {
         return getView();
       },
+      get chars() {
+        return sceneHook()?.debugState() ?? [];
+      },
+      get near() {
+        return sceneHook()?.nearObject ?? null;
+      },
+      get mood() {
+        return sceneHook()?.moodName ?? "";
+      },
+      goInspect: (id: string) => sceneHook()?.goInspect(id),
+      walkTo: (x: number, y: number) => sceneHook()?.walkTo({ x, y }),
       drop,
       adLog: ads.log,
     };
@@ -67,12 +98,12 @@ export class App {
   /* ---------------- networking ---------------- */
 
   private send(m: Parameters<Connection["send"]>[0]): void {
-    if (!this.conn?.send(m)) this.toast("Not connected – retrying…", "warn");
+    if (!this.conn?.send(m)) this.toast("Not connected. Retrying…", "warn");
   }
 
   private async joinRoom(code: string, resuming = false): Promise<void> {
     code = code.toUpperCase().trim();
-    if (!/^[A-Z0-9]{5}$/.test(code)) return this.toast("Room codes have 5 letters/numbers", "warn");
+    if (!/^[A-Z0-9]{5}$/.test(code)) return this.toast("Room codes have 5 letters or numbers", "warn");
     try {
       if (!(await roomExists(code))) {
         Connection.clearSeat();
@@ -88,7 +119,9 @@ export class App {
     conn.onMessage = (m) => this.onMessage(m);
     conn.onStatus = (s) => this.onStatus(s);
     conn.open();
-    history.replaceState(null, "", `?room=${code}`);
+    const q = new URLSearchParams(location.search);
+    q.set("room", code);
+    history.replaceState(null, "", `?${q}`);
   }
 
   private onStatus(s: NetStatus): void {
@@ -112,6 +145,7 @@ export class App {
       const prev = this.view;
       this.view = m.view;
       this.clockSkew = m.view.serverNow - Date.now();
+      this.trackSolved(m.view);
       if (m.view.wallet) {
         this.profile.unlockedCache = m.view.wallet.unlocked;
         saveProfile(this.profile);
@@ -123,45 +157,78 @@ export class App {
     }
   }
 
+  /** Remember which devices are already open (the public view only names the current lock). */
+  private trackSolved(v: ClientView): void {
+    const run = v.run;
+    if (!run) return;
+    if (!this.lastRun || this.lastRun.runId !== run.runId) {
+      this.solvedObjects.clear();
+      this.lastRun = { runId: run.runId, objectId: run.current?.objectId ?? null, index: run.puzzleIndex };
+      return;
+    }
+    if (run.puzzleIndex > this.lastRun.index && this.lastRun.objectId) this.solvedObjects.add(this.lastRun.objectId);
+    this.lastRun = { runId: run.runId, objectId: run.current?.objectId ?? null, index: run.puzzleIndex };
+  }
+
+  private name(id: string): string {
+    return this.view?.players.find((p) => p.id === id)?.customization.name ?? "Someone";
+  }
+
   private onEvent(e: GameEvent): void {
-    const name = (id: string) => this.view?.players.find((p) => p.id === id)?.customization.name ?? "Someone";
     switch (e.e) {
       case "chat":
         if (this.view && !this.view.chat.some((c) => c.id === e.entry.id)) {
           this.view.chat = [...this.view.chat.slice(-49), e.entry];
           this.renderChat(this.view);
         }
+        if (e.entry.playerId !== this.view?.you) audio.click();
         return;
       case "emote":
         this.scene?.showEmote(e.playerId, e.emote);
-        if (this.screen !== "playing") this.toast(`${name(e.playerId)} ${e.emote}`);
+        if (this.screen !== "playing") this.toast(`${this.name(e.playerId)} ${e.emote}`);
         return;
       case "ping":
         this.scene?.showPing(e.playerId, e.objectId);
+        audio.chime();
+        return;
+      case "pose":
+        this.scene?.onRemotePose(e.playerId, e.x, e.y, e.facing, e.anim);
+        return;
+      case "inspecting":
+        this.scene?.onRemoteInspecting(e.playerId, e.objectId);
         return;
       case "inspect": {
-        const label = this.view?.run ? getRoom(this.view.run.roomId).objects.find((o) => o.id === e.objectId)?.label : e.objectId;
         this.scene?.flashObject(e.objectId, e.found.length > 0);
-        if (e.found.length) this.toast(`${label}: you found ${e.found.length === 1 ? "a clue" : e.found.length + " clues"}! (only you can see it)`, "good");
-        else this.toast(`${label}: nothing for you here right now.`);
+        if (this.closeup && this.closeup.el.dataset.object === e.objectId) this.closeup.searched();
+        if (e.found.length) {
+          audio.chime();
+          this.toast(e.found.length === 1 ? "Clue added to your notebook. Only you can see it." : `${e.found.length} clues added to your notebook.`, "good");
+        }
         return;
       }
       case "guess":
-        this.toast(e.correct ? `${name(e.playerId)} cracked it!` : `${name(e.playerId)} tried a wrong answer`, e.correct ? "good" : "warn");
+        if (this.closeup?.puzzleId === e.puzzleId) this.closeup.feedback(e.correct);
+        else if (e.correct) audio.unlock();
+        else audio.wrong();
+        this.toast(
+          e.correct ? `${this.name(e.playerId)} opened a lock!` : `The team tried a wrong code: +15 s on the clock.`,
+          e.correct ? "good" : "warn",
+        );
         return;
       case "hint":
-        this.toast(`Hint: ${e.text}`, "info");
+        this.toast(`Hint: ${e.text}`, "hint");
         return;
       case "advance":
         return;
       case "escaped":
-        this.toast("You escaped! 🎉", "good");
+        audio.unlock();
+        this.toast("The door swings open. You escaped!", "good");
         return;
       case "info":
         this.toast(e.text);
         return;
       case "purchase":
-        this.toast(e.ok ? "Unlocked! Equip it in Customise." : `Purchase failed: ${e.error}`, e.ok ? "good" : "warn");
+        this.toast(e.ok ? "Unlocked! Pick it under Coat colour." : `Purchase failed: ${e.error}`, e.ok ? "good" : "warn");
         return;
       case "bonus":
         this.toast(`+${e.coins} bonus coins!`, "good");
@@ -176,13 +243,49 @@ export class App {
     this.chatInput.value = "";
   }
 
-  /* ---------------- rendering ---------------- */
+  /* ---------------- rendering helpers ---------------- */
 
-  private toast(text: string, kind: "info" | "good" | "warn" = "info"): void {
-    const t = h("div", { class: `toast ${kind}` }, text);
-    this.toastBox.append(t);
-    while (this.toastBox.children.length > 5) this.toastBox.firstChild?.remove();
-    setTimeout(() => t.remove(), kind === "info" && text.startsWith("Hint") ? 9000 : 4500);
+  /** One message at a time in a single "case notes" ticker; a short queue keeps bursts readable. */
+  private toast(text: string, kind: ToastKind = "info"): void {
+    this.toastQueue.push({ text, kind });
+    while (this.toastQueue.length > 4) {
+      const i = this.toastQueue.findIndex((t) => t.kind === "info");
+      this.toastQueue.splice(i >= 0 ? i : 0, 1);
+    }
+    if (!this.toastBusy) this.nextToast();
+  }
+
+  private nextToast(): void {
+    const t = this.toastQueue.shift();
+    if (!t) {
+      this.toastBusy = false;
+      return;
+    }
+    this.toastBusy = true;
+    const icon = { info: "✒", good: "✦", warn: "!", hint: "?" }[t.kind];
+    const el = h("div", { class: `toast ${t.kind}` }, h("span", { class: "t-icon" }, icon), h("span", { class: "t-text" }, t.text));
+    this.toastBox.replaceChildren(el);
+    const ms = t.kind === "hint" ? 9000 : Math.min(6000, 2600 + t.text.length * 35) / (this.toastQueue.length ? 1.6 : 1);
+    window.setTimeout(() => {
+      el.classList.add("out");
+      window.setTimeout(() => {
+        el.remove();
+        this.nextToast();
+      }, 250);
+    }, ms);
+  }
+
+  private paintMute(b: HTMLButtonElement): void {
+    b.textContent = audio.muted ? "🔇 Sound off" : "🔊 Sound on";
+    b.title = audio.muted ? "Turn ambient sound on" : "Mute ambient sound";
+    b.classList.toggle("off", audio.muted);
+  }
+
+  private muteButton(): HTMLButtonElement {
+    const b = h("button", { class: "btn ghost small mute", testid: "mute", onclick: () => audio.toggleMute() });
+    this.muteBtns = [...this.muteBtns.filter((x) => x.isConnected), b];
+    this.paintMute(b);
+    return b;
   }
 
   private setScreen(s: Screen): boolean {
@@ -190,13 +293,17 @@ export class App {
     this.screen = s;
     clear(this.root);
     this.root.className = `app screen-${s}`;
+    document.body.dataset.screen = s;
     if (s !== "playing") {
+      this.closeCloseup(false);
       this.game?.destroy(true);
       this.game = null;
       this.scene = null;
+      this.stageWrap = null;
       window.clearInterval(this.timerHandle);
       this.currentPuzzleId = null;
       this.clueSig = this.hintSig = "";
+      audio.setAmbience(null);
     }
     return true;
   }
@@ -219,14 +326,15 @@ export class App {
     if (atBottom) this.chatLog.scrollTop = this.chatLog.scrollHeight;
   }
 
-  /* menu */
+  /* ---------------- menu ---------------- */
+
   private showMenu(): void {
     this.view = null;
     this.setScreen("menu");
     const codeInput = h("input", { class: "code-input", testid: "join-code", placeholder: "CODE", maxlength: 5, value: INVITE_CODE, autocomplete: "off" });
     codeInput.addEventListener("input", () => (codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "")));
     codeInput.addEventListener("keydown", (e) => e.key === "Enter" && void this.joinRoom(codeInput.value));
-    const createBtn = h("button", { class: "btn primary big", testid: "create-room" }, "Create a room");
+    const createBtn = h("button", { class: "btn primary big", testid: "create-room" }, "Open a new case");
     createBtn.addEventListener("click", async () => {
       createBtn.disabled = true;
       try {
@@ -241,55 +349,68 @@ export class App {
       h(
         "div",
         { class: "menu" },
-        h("header", { class: "hero" }, h("h1", {}, "Mysteryscapes"), h("p", {}, "Escape mysterious rooms with 2–4 friends, anywhere in the world. Everyone sees different clues, and no room plays the same way twice.")),
+        h(
+          "header",
+          { class: "hero" },
+          h("div", { class: "hero-kicker" }, "A co-op mystery for 2–4 friends"),
+          h("h1", {}, "Mysteryscapes"),
+          h("p", {}, "Step into a real room. Walk around, lean in, read what's written. Everyone finds different clues, and no case plays the same way twice."),
+        ),
         h(
           "div",
           { class: "menu-grid" },
-          h("section", { class: "panel" }, h("h2", {}, "Your character"), this.customizer((c) => {
-            this.profile.customization = c;
-            saveProfile(this.profile);
-          }, this.profile.unlockedCache)),
           h(
             "section",
             { class: "panel play-box" },
             h("h2", {}, "Play"),
             createBtn,
-            h("div", { class: "or" }, "or join friends"),
+            h("div", { class: "or" }, "or join your friends"),
             h("div", { class: "row" }, codeInput, h("button", { class: "btn big", testid: "join-room", onclick: () => void this.joinRoom(codeInput.value) }, "Join")),
-            h("ul", { class: "how" }, h("li", {}, "Search the room: some clues only appear on YOUR screen."), h("li", {}, "Talk it out in chat, ping objects, combine clues."), h("li", {}, "Crack every lock to escape. Faster escapes earn more stars and coins.")),
+            h(
+              "ol",
+              { class: "how" },
+              h("li", {}, h("b", {}, "Walk"), " with WASD, the arrow keys, or a click or tap on the floor."),
+              h("li", {}, h("b", {}, "Inspect"), ": walk up to something and press ", h("kbd", {}, "E"), " to lean in and read it."),
+              h("li", {}, h("b", {}, "Share"), ": your clues are private, so talk it through and open every lock together."),
+            ),
+            h("div", { class: "row" }, this.muteButton()),
           ),
+          h("section", { class: "panel" }, h("h2", {}, "Your character"), this.customizer((c) => {
+            this.profile.customization = c;
+            saveProfile(this.profile);
+          }, this.profile.unlockedCache, "detective")),
         ),
+        h("div", { class: "room-strip" }, ...ROOM_IDS.map((id) => h("figure", { class: "room-thumb", style: `background-image:url(${LAYOUTS[id].background})` }, h("figcaption", {}, h("b", {}, ROOMS[id].name), h("span", {}, ROOMS[id].tagline))))),
       ),
     );
   }
 
-  private customizer(onChange: (c: Customization) => void, unlocked: string[]): HTMLElement {
+  private customizer(onChange: (c: Customization) => void, unlocked: string[], role: RoleId): HTMLElement {
     const c = { ...this.profile.customization };
     const preview = h("div", { class: "preview" });
     const box = h("div", { class: "customizer" });
     const owns = (it: CosmeticItem) => it.cost === 0 || unlocked.includes(it.id);
+    const opts = h("div", { class: "opts" });
     const draw = () => {
-      preview.replaceChildren(avatarCanvas(c, 2));
+      preview.replaceChildren(portrait(role, c.color, 190));
       clear(opts);
-      for (const slot of ["color", "body", "hat"] as const) {
-        const row = h("div", { class: "opt-row" }, h("span", { class: "opt-label" }, slot));
-        for (const it of COSMETICS.filter((x) => x.slot === slot)) {
-          const selected = (c as unknown as Record<string, string>)[slot] === it.value;
-          const b = h(
-            "button",
-            { class: `opt${selected ? " sel" : ""}${owns(it) ? "" : " locked"}`, testid: `opt-${slot}-${it.value}`, title: owns(it) ? it.name : `${it.name} – unlock for ${it.cost} coins in the shop`, disabled: !owns(it) },
-            slot === "color" ? h("span", { class: "swatch", style: `background:${colorHex(it.value)}` }) : it.name,
-            owns(it) ? null : ` 🔒${it.cost}`,
-          );
-          b.addEventListener("click", () => {
-            (c as unknown as Record<string, string>)[slot] = it.value;
-            onChange({ ...c });
-            draw();
-          });
-          row.append(b);
-        }
-        opts.append(row);
+      const row = h("div", { class: "opt-row" }, h("span", { class: "opt-label" }, "Coat colour"));
+      for (const it of COSMETICS.filter((x) => x.slot === "color")) {
+        const selected = c.color === it.value;
+        const b = h(
+          "button",
+          { class: `opt swatch-btn${selected ? " sel" : ""}${owns(it) ? "" : " locked"}`, testid: `opt-color-${it.value}`, title: owns(it) ? it.name : `${it.name}: unlock for ${it.cost} coins`, disabled: !owns(it), "aria-label": it.name },
+          h("span", { class: "swatch", style: `background:${colorHex(it.value)}` }),
+          owns(it) ? null : h("small", {}, `🔒${it.cost}`),
+        );
+        b.addEventListener("click", () => {
+          c.color = it.value;
+          onChange({ ...c });
+          draw();
+        });
+        row.append(b);
       }
+      opts.append(row);
     };
     const name = h("input", { class: "name-input", testid: "name-input", value: c.name, maxlength: 16, placeholder: "Your name" });
     name.addEventListener("change", () => {
@@ -297,13 +418,13 @@ export class App {
       onChange({ ...c });
       draw();
     });
-    const opts = h("div", { class: "opts" });
-    box.append(h("div", { class: "row" }, preview, h("div", { class: "grow" }, h("label", {}, "Name"), name)), opts);
+    box.append(h("div", { class: "row cust-row" }, preview, h("div", { class: "grow col" }, h("label", {}, "Name"), name, opts)));
     draw();
     return box;
   }
 
-  /* lobby */
+  /* ---------------- lobby ---------------- */
+
   private renderLobby(v: ClientView): void {
     this.setScreen("lobby");
     clear(this.root);
@@ -318,13 +439,13 @@ export class App {
         h(
           "div",
           { class: `player-card${p.ready ? " ready" : ""}${p.connected ? "" : " offline"}`, testid: "player-card" },
-          avatarCanvas(p.customization, 1),
+          h("div", { class: "pc-portrait" }, portrait(p.role, p.customization.color, 150)),
           h("div", { class: "pname" }, p.customization.name, p.isHost ? " 👑" : "", p.id === v.you ? " (you)" : ""),
-          h("div", { class: "prole" }, ROLES.find((r) => r.id === p.role)?.name ?? p.role),
+          h("div", { class: "prole", style: `color:${ROLE_COLORS[p.role]}` }, ROLES.find((r) => r.id === p.role)?.name ?? p.role),
           h("div", { class: "pready" }, !p.connected ? "reconnecting…" : p.ready ? "✔ Ready" : "Not ready"),
         ),
       ),
-      ...Array.from({ length: MAX_PLAYERS - v.players.length }, () => h("div", { class: "player-card empty" }, "Waiting for a friend…")),
+      ...Array.from({ length: MAX_PLAYERS - v.players.length }, () => h("div", { class: "player-card empty" }, h("span", {}, "An empty chair"), h("small", {}, "Share the code to invite a friend"))),
     );
     const roles = h(
       "div",
@@ -334,8 +455,8 @@ export class App {
         return h(
           "button",
           { class: `role${me?.role === r.id ? " sel" : ""}`, testid: `role-${r.id}`, disabled: !!takenBy, title: r.blurb, onclick: () => this.send({ type: "select_role", role: r.id }) },
-          h("b", {}, r.name),
-          h("small", {}, takenBy ? `taken by ${takenBy.customization.name}` : r.blurb),
+          portrait(r.id, me?.customization.color ?? "sky", 64, "bust"),
+          h("span", { class: "role-txt" }, h("b", {}, r.name), h("small", {}, takenBy ? `taken by ${takenBy.customization.name}` : r.blurb)),
         );
       }),
     );
@@ -345,9 +466,9 @@ export class App {
       ...[...ROOM_IDS, "random" as const].map((id) =>
         h(
           "button",
-          { class: `room-opt${v.selectedRoom === id ? " sel" : ""}`, testid: `room-select-${id}`, disabled: !isHost, onclick: () => this.send({ type: "select_room", roomId: id }) },
+          { class: `room-opt${v.selectedRoom === id ? " sel" : ""}`, testid: `room-select-${id}`, disabled: !isHost, onclick: () => this.send({ type: "select_room", roomId: id }), style: id === "random" ? "" : `--thumb:url(${LAYOUTS[id].background})` },
           h("b", {}, id === "random" ? "Surprise me" : ROOMS[id].name),
-          h("small", {}, id === "random" ? "Random room" : ROOMS[id].tagline),
+          h("small", {}, id === "random" ? "A random room" : ROOMS[id].tagline),
         ),
       ),
     );
@@ -358,12 +479,13 @@ export class App {
         h(
           "header",
           { class: "lobby-head" },
-          h("div", {}, h("div", { class: "muted" }, "Room code"), h("div", { class: "room-code", testid: "room-code" }, v.roomCode)),
+          h("div", {}, h("div", { class: "muted small" }, "Case number"), h("div", { class: "room-code", testid: "room-code" }, v.roomCode)),
           h("div", { class: "invite" }, h("input", { readonly: true, value: invite, testid: "invite-link" }), h("button", { class: "btn", onclick: () => void navigator.clipboard?.writeText(invite).then(() => this.toast("Invite link copied", "good")) }, "Copy invite")),
-          h("div", { class: "wallet", testid: "wallet-coins" }, `🪙 ${v.wallet?.coins ?? 0}`),
+          h("div", { class: "wallet", testid: "wallet-coins", title: "Coins: earned by escaping, spent on hints and coat colours" }, `🪙 ${v.wallet?.coins ?? 0}`),
+          this.muteButton(),
           h("button", { class: "btn ghost", testid: "leave", onclick: () => this.leave() }, "Leave"),
         ),
-        h("p", { class: "muted" }, v.roomsCompleted ? `Rooms escaped together: ${v.roomsCompleted}. Pick the next one!` : "Share the code. 2–4 players. Everyone picks a role and readies up."),
+        h("p", { class: "muted lobby-sub" }, v.roomsCompleted ? `Cases closed together: ${v.roomsCompleted}. Pick the next one!` : "2–4 players. Everyone picks a role and gets ready."),
         players,
         h(
           "div",
@@ -373,25 +495,25 @@ export class App {
             { class: "panel" },
             h("h3", {}, "Your role"),
             roles,
-            h("h3", {}, "Room ", isHost ? "(you're the host)" : "(host picks)"),
+            h("h3", {}, "Room ", h("small", { class: "muted" }, isHost ? "(you're the host)" : "(the host picks)")),
             roomPick,
             h(
               "div",
               { class: "row actions" },
               h("button", { class: `btn big${me?.ready ? "" : " primary"}`, testid: "ready", onclick: () => this.send({ type: "set_ready", ready: !me?.ready }) }, me?.ready ? "Not ready" : "I'm ready"),
-              isHost ? h("button", { class: "btn big primary", testid: "start", disabled: !allReady, onclick: () => this.send({ type: "start" }) }, allReady ? "Start!" : "Waiting for everyone…") : null,
+              isHost ? h("button", { class: "btn big primary", testid: "start", disabled: !allReady, onclick: () => this.send({ type: "start" }) }, allReady ? "Start the case" : "Waiting for everyone…") : null,
             ),
           ),
           h(
             "section",
             { class: "panel" },
-            h("h3", {}, "Customise"),
+            h("h3", {}, "Your look"),
             this.customizer((c) => {
               this.profile.customization = c;
               saveProfile(this.profile);
               this.send({ type: "set_customization", customization: c });
-            }, v.wallet?.unlocked ?? []),
-            h("h3", {}, "Shop"),
+            }, v.wallet?.unlocked ?? [], me?.role ?? "detective"),
+            h("h3", {}, "Tailor ", h("small", { class: "muted" }, "(extra coat colours)")),
             this.shop(v),
           ),
           this.chatPanel,
@@ -401,7 +523,7 @@ export class App {
   }
 
   private shop(v: ClientView): HTMLElement {
-    const items = COSMETICS.filter((c) => c.cost > 0);
+    const items = COSMETICS.filter((c) => c.cost > 0 && c.slot === "color");
     return h(
       "div",
       { class: "shop", testid: "shop" },
@@ -411,7 +533,8 @@ export class App {
         return h(
           "button",
           { class: `shop-item${owned ? " owned" : ""}`, testid: `buy-${it.id.replace(":", "-")}`, disabled: owned || !afford, onclick: () => this.send({ type: "buy", itemId: it.id }) },
-          `${it.name} (${it.slot})`,
+          h("span", { class: "swatch", style: `background:${colorHex(it.value)}` }),
+          `${it.name} coat`,
           h("span", {}, owned ? "Owned" : `🪙 ${it.cost}`),
         );
       }),
@@ -427,86 +550,98 @@ export class App {
     this.showMenu();
   }
 
-  /* playing */
+  /* ---------------- playing ---------------- */
+
   private renderPlaying(v: ClientView): void {
     const run = v.run!;
     const room = getRoom(run.roomId);
     if (this.setScreen("playing")) {
       const stage = h("div", { class: "stage", testid: "stage" });
-      this.stage = stage;
       const hud = h("div", { class: "hud" });
-      const puzzle = h("section", { class: "panel puzzle", testid: "puzzle-panel" });
-      const clues = h("section", { class: "panel clues" });
-      const search = h("section", { class: "panel search" });
+      this.prompt.hidden = true;
+      const wrap = h("div", { class: "stage-wrap" }, stage, hud, this.prompt);
+      this.stageWrap = wrap;
+      const puzzle = h("section", { class: "panel casefile", testid: "puzzle-panel" });
+      const clues = h("section", { class: "panel notebook" });
+      const search = h("details", { class: "panel search" });
       const hints = h("section", { class: "panel hints" });
+      const pingBtn = h("button", { class: "btn small", testid: "ping-mode", title: "Point at something for your team (or Shift/right-click it)", onclick: (e) => this.togglePing(e.currentTarget as HTMLButtonElement) }, "📍 Point at…");
       const tools = h(
         "div",
         { class: "tools" },
-        h("button", { class: "btn small", testid: "ping-mode", onclick: (e) => this.togglePing(e.currentTarget as HTMLButtonElement) }, "📍 Ping mode"),
-        ...EMOTES.map((em, i) => h("button", { class: "emote", testid: `emote-${i}`, onclick: () => this.send({ type: "emote", emote: em }) }, em)),
+        pingBtn,
+        h("span", { class: "emotes" }, ...EMOTES.map((em, i) => h("button", { class: "emote", testid: `emote-${i}`, onclick: () => this.send({ type: "emote", emote: em }) }, em))),
+        h("span", { class: "grow" }),
+        h("span", { class: "help small" }, isTouch() ? "Tap the floor to walk · tap an object to go and look" : "WASD / arrows or click to walk · E to inspect · Shift+click to point"),
       );
       this.playParts = { hud, puzzle, clues, search, hints };
-      this.root.append(
-        h("div", { class: "play" }, h("div", { class: "main" }, hud, stage, tools, h("p", { class: "muted small" }, "Click an object to search it · click the floor to walk · Shift/right-click or Ping mode to point at something")), h("aside", { class: "side" }, puzzle, clues, search, hints, this.chatPanel)),
-      );
-      const { game, scene } = createGame(stage);
-      this.game = game;
-      void scene.then((sc) => {
-        this.scene = sc;
-        sc.cb = {
-          onFloorClick: (x, y) => this.send({ type: "move", x, y }),
-          onObjectClick: (id, ping) => this.send(ping ? { type: "ping", objectId: id } : { type: "inspect", objectId: id }),
-        };
-        if (this.view) sc.applyView(this.view);
+      this.root.append(h("div", { class: "play" }, h("div", { class: "main" }, wrap, tools), h("aside", { class: "side" }, puzzle, clues, hints, search, this.chatPanel)));
+      void Promise.all([loadCharacterMeta(), document.fonts?.ready]).then(([meta]) => {
+        if (this.stageWrap !== wrap) return;
+        const { game, scene } = createGame(stage, meta);
+        this.game = game;
+        void scene.then((sc) => {
+          if (this.stageWrap !== wrap) return;
+          this.scene = sc;
+          sc.cb = {
+            onInspect: (id) => this.openCloseup(id),
+            onPing: (id) => this.send({ type: "ping", objectId: id }),
+            onPose: (x, y, facing, anim) => this.conn?.send({ type: "pose", x, y, facing, anim }),
+            onNear: (id) => this.updatePrompt(id),
+            onLightning: () => audio.thunder(),
+          };
+          if (this.view) sc.applyView(this.view);
+          this.paintHud();
+        });
       });
       this.timerHandle = window.setInterval(() => this.updateTimer(), 500);
+      audio.setAmbience(LAYOUTS[run.roomId].ambience);
     }
     this.scene?.applyView(v);
+    this.closeup?.update();
+    this.paintHud();
     const p = this.playParts;
-    const story = room.stories.find((s) => s.id === run.storyId);
-    p.hud.replaceChildren(
-      h("div", { class: "hud-room" }, h("b", {}, room.name), h("span", { class: "muted" }, story?.intro ?? "")),
-      h("div", { class: "hud-stats" },
-        h("span", { testid: "puzzle-progress" }, `Lock ${run.puzzleIndex + 1}/${run.puzzleCount}`),
-        h("span", { class: "timer", testid: "timer" }),
-        h("span", {}, `Target ${fmtTime(run.targetSeconds)}`),
-        h("span", { testid: "wrong-count" }, `✗ ${run.wrongGuesses}`),
-        h("span", { testid: "hint-tokens" }, `💡 ${run.hintTokens}`),
-        h("span", { class: "wallet", testid: "wallet-coins" }, `🪙 ${v.wallet?.coins ?? 0}`),
-      ),
-    );
-    this.updateTimer();
     const cur = run.current;
     if (cur && cur.id !== this.currentPuzzleId) {
       this.currentPuzzleId = cur.id;
       const device = room.objects.find((o) => o.id === cur.objectId);
       p.puzzle.replaceChildren(
-        h("h3", {}, cur.title, h("small", { class: "muted" }, ` · at the ${device?.label ?? "device"}`)),
+        h("div", { class: "cf-kicker" }, `Lock ${run.puzzleIndex + 1} of ${run.puzzleCount}`),
+        h("h3", {}, cur.title),
         h("p", {}, cur.prompt),
-        puzzleWidget(cur, (answer) => this.send({ type: "submit", puzzleId: cur.id, answer })),
+        h("p", { class: "muted small" }, `It's at the ${device?.label ?? "device"}. Walk up to it and press E, or:`),
+        h("button", { class: "btn primary", testid: "goto-device", onclick: () => this.scene?.goInspect(cur.objectId) }, `Go to the ${device?.label ?? "lock"}`),
       );
     }
     const sig = v.myClues.map((c) => c.id).join();
     if (sig !== this.clueSig) {
       this.clueSig = sig;
       p.clues.replaceChildren(
-        h("h3", {}, "Your private clues ", h("small", { class: "muted" }, "(only you see these, so share them!)")),
+        h("h3", {}, "Your notebook ", h("small", { class: "muted" }, "(private: read it out!)")),
         v.myClues.length
-          ? h("ul", { class: "clue-list", testid: "clue-list" }, ...v.myClues.map((c) => h("li", { "data-fact": JSON.stringify(c.fact), "data-clue": c.id, testid: "clue" }, h("span", { class: "where" }, room.objects.find((o) => o.id === c.objectId)?.label ?? ""), c.text)))
-          : h("p", { class: "muted", testid: "clue-list-empty" }, "Search objects in the room to find clues meant for you."),
+          ? h(
+              "ul",
+              { class: "clue-list", testid: "clue-list" },
+              ...v.myClues.map((c) =>
+                h("li", { class: `hand-${clueHand(c.id)}`, "data-fact": JSON.stringify(c.fact), "data-clue": c.id, testid: "clue" }, h("span", { class: "where" }, room.objects.find((o) => o.id === c.objectId)?.label ?? ""), c.text),
+              ),
+            )
+          : h("p", { class: "muted", testid: "clue-list-empty" }, "Look around the room. Clues meant for you show up here."),
       );
     }
     const searched = new Map(run.searched.map((s) => [s.objectId, s.by]));
+    const spots = room.objects.filter((o) => o.kind === "hiding");
+    const mine = spots.filter((o) => (searched.get(o.id) ?? []).includes(v.you)).length;
     p.search.replaceChildren(
-      h("h3", {}, "Search"),
+      h("summary", {}, h("b", {}, "Places to look"), h("small", { class: "muted" }, ` ${mine}/${spots.length} searched by you`)),
       h(
         "div",
         { class: "search-grid" },
-        ...room.objects.filter((o) => o.kind === "hiding").map((o) => {
+        ...spots.map((o) => {
           const by = searched.get(o.id) ?? [];
           return h(
             "button",
-            { class: `chip small${by.includes(v.you) ? " done" : ""}`, testid: `search-${o.id}`, title: by.length ? `Searched by ${by.map((id) => v.players.find((x) => x.id === id)?.customization.name).join(", ")}` : "Not searched yet", onclick: () => this.send({ type: "inspect", objectId: o.id }) },
+            { class: `chip small${by.includes(v.you) ? " done" : ""}`, testid: `search-${o.id}`, title: by.length ? `Searched by ${by.map((id) => this.name(id)).join(", ")}` : "Not searched yet", onclick: () => this.scene?.goInspect(o.id) },
             o.label,
             by.length ? ` ${"✓".repeat(by.length)}` : "",
           );
@@ -518,11 +653,84 @@ export class App {
       this.hintSig = hsig;
       p.hints.replaceChildren(
         h("h3", {}, "Hints"),
-        run.hints.length ? h("ol", { class: "hint-list", testid: "hint-list" }, ...run.hints.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, "Stuck? Hints nudge you without giving the answer away."),
-        h("button", { class: "btn", testid: "hint", disabled: run.hints.length >= 3, onclick: () => this.openHintModal() }, run.hints.length >= 3 ? "No more hints for this lock" : "Get a hint…"),
+        run.hints.length ? h("ol", { class: "hint-list", testid: "hint-list" }, ...run.hints.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, "Stuck? A hint nudges you without giving the answer away."),
+        h("button", { class: "btn", testid: "hint", disabled: run.hints.length >= 3, onclick: () => this.openHintModal() }, run.hints.length >= 3 ? "No more hints for this lock" : "Ask for a hint…"),
       );
     }
     if (this.modal && !run.current) this.closeModal();
+  }
+
+  private paintHud(): void {
+    const v = this.view;
+    const run = v?.run;
+    const hud = this.playParts.hud;
+    if (!v || !run || !hud) return;
+    const room = getRoom(run.roomId);
+    const penalties = run.penaltySeconds;
+    const stat = (label: string, value: Node | string, title: string, testid?: string, cls = "") => h("div", { class: `hud-stat ${cls}`, title }, h("small", {}, label), h("b", testid ? { testid } : {}, value));
+    hud.replaceChildren(
+      h("div", { class: "hud-room" }, h("b", {}, room.name), h("span", {}, this.scene?.moodName ?? "")),
+      h(
+        "div",
+        { class: "hud-stats" },
+        stat("Time", h("span", { class: "timer", testid: "timer" }), `Team clock. Aim for ${fmtTime(run.targetSeconds)} or less for 3 stars. Each wrong code adds 15 seconds.`),
+        stat("Target", fmtTime(run.targetSeconds), "Escape before this time for the best stars"),
+        stat("Locks", `${run.solved.length}/${run.puzzleCount}`, "Locks opened so far", "puzzle-progress"),
+        stat("Wrong codes", penalties ? `${run.wrongGuesses} · +${penalties} s` : String(run.wrongGuesses), "Each wrong code adds a 15 second penalty to the team clock", "wrong-count", run.wrongGuesses ? "warn" : ""),
+        stat("Free hints", String(run.hintTokens), "Free hints left this run", "hint-tokens"),
+        stat("Coins", `🪙 ${v.wallet?.coins ?? 0}`, "Your coins", "wallet-coins"),
+        this.muteButton(),
+      ),
+    );
+    this.updateTimer();
+  }
+
+  private updatePrompt(id: string | null): void {
+    const run = this.view?.run;
+    if (!id || !run || this.closeup) {
+      this.prompt.hidden = true;
+      return;
+    }
+    const label = getRoom(run.roomId).objects.find((o) => o.id === id)?.label ?? id;
+    this.prompt.hidden = false;
+    this.prompt.dataset.object = id;
+    this.prompt.replaceChildren(isTouch() ? h("span", { class: "key" }, "👆") : h("kbd", {}, "E"), h("span", {}, isTouch() ? `Tap to inspect the ${label}` : `Press E to inspect the ${label}`));
+  }
+
+  private openCloseup(objectId: string): void {
+    const run = this.view?.run;
+    if (!run || !this.stageWrap || this.closeup) return;
+    this.closeup = new Closeup({
+      roomId: run.roomId,
+      objectId,
+      view: () => this.view,
+      submit: (puzzleId, answer) => this.send({ type: "submit", puzzleId, answer }),
+      search: (id) => this.send({ type: "inspect", objectId: id }),
+      solvedObjects: () => this.solvedObjects,
+      close: () => this.closeCloseup(true),
+    });
+    this.stageWrap.append(this.closeup.el);
+    this.stageWrap.classList.add("inspecting");
+    this.prompt.hidden = true;
+    if (this.scene) {
+      this.scene.inputEnabled = false;
+      this.scene.setLocalInspecting(objectId);
+    }
+    this.conn?.send({ type: "inspecting", objectId });
+  }
+
+  private closeCloseup(notify: boolean): void {
+    if (!this.closeup) return;
+    this.closeup.destroy();
+    this.closeup = null;
+    this.stageWrap?.classList.remove("inspecting");
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (this.scene) {
+      this.scene.inputEnabled = true;
+      this.scene.setLocalInspecting(null);
+      this.updatePrompt(this.scene.nearObject);
+    }
+    if (notify) this.conn?.send({ type: "inspecting", objectId: null });
   }
 
   private updateTimer(): void {
@@ -530,15 +738,15 @@ export class App {
     const el = this.playParts.hud?.querySelector<HTMLElement>("[data-testid=timer]");
     if (!run || !el) return;
     const elapsed = (Date.now() + this.clockSkew - run.startedAt) / 1000 + run.penaltySeconds;
-    el.textContent = `⏱ ${fmtTime(elapsed)}`;
-    el.classList.toggle("over", elapsed > run.targetSeconds);
+    el.textContent = fmtTime(elapsed);
+    el.closest(".hud-stat")?.classList.toggle("over", elapsed > run.targetSeconds);
   }
 
   private togglePing(btn: HTMLButtonElement): void {
     if (!this.scene) return;
     this.scene.pingMode = !this.scene.pingMode;
     btn.classList.toggle("sel", this.scene.pingMode);
-    btn.textContent = this.scene.pingMode ? "📍 Ping mode ON" : "📍 Ping mode";
+    btn.textContent = this.scene.pingMode ? "📍 Click something to point at it" : "📍 Point at…";
   }
 
   /** Hint modal: free token if available; otherwise rewarded ad OR coins (both server-checked). */
@@ -548,10 +756,10 @@ export class App {
     this.closeModal();
     const coins = this.view?.wallet?.coins ?? 0;
     const adOk = this.ads.canShowRewarded() && run.adHintsLeft > 0;
-    const body = h("div", { class: "modal-box", testid: "hint-modal" }, h("h3", {}, "Need a nudge?"), h("p", { class: "muted" }, "Hints never reveal the answer. Using hints lowers your stars a little."));
+    const body = h("div", { class: "modal-box parchment", testid: "hint-modal" }, h("h3", {}, "Need a nudge?"), h("p", {}, "A hint points you the right way but never gives the answer. Hints cost a little of your star rating."));
     const actions = h("div", { class: "col" });
     if (run.hintTokens > 0) {
-      actions.append(h("button", { class: "btn primary", testid: "hint-token", onclick: () => (this.send({ type: "hint" }), this.closeModal()) }, `Use a free hint token (${run.hintTokens} left)`));
+      actions.append(h("button", { class: "btn primary", testid: "hint-token", onclick: () => (this.send({ type: "hint" }), this.closeModal()) }, `Use a free hint (${run.hintTokens} left)`));
     } else {
       actions.append(
         h(
@@ -560,11 +768,11 @@ export class App {
             this.closeModal();
             const r = await this.ads.rewarded("hint_boost");
             if (r === "rewarded") this.send({ type: "hint", viaAd: true });
-            else this.toast(r === "skipped" ? "Ad closed early – no hint this time" : "No ad available right now", "warn");
+            else this.toast(r === "skipped" ? "Ad closed early, so no hint this time" : "No ad available right now", "warn");
           } },
-          adOk ? `📺 Watch a short ad for a hint (${run.adHintsLeft} left this run)` : "📺 Ad hint unavailable",
+          adOk ? `Watch a short ad for a hint (${run.adHintsLeft} left this run)` : "Ad hints unavailable",
         ),
-        h("button", { class: "btn", testid: "hint-coins", disabled: coins < HINT_COIN_COST, onclick: () => (this.send({ type: "hint", viaCoins: true }), this.closeModal()) }, `🪙 Spend ${HINT_COIN_COST} coins for a hint (you have ${coins})`),
+        h("button", { class: "btn", testid: "hint-coins", disabled: coins < HINT_COIN_COST, onclick: () => (this.send({ type: "hint", viaCoins: true }), this.closeModal()) }, `Spend ${HINT_COIN_COST} coins for a hint (you have ${coins})`),
       );
     }
     actions.append(h("button", { class: "btn ghost", testid: "hint-cancel", onclick: () => this.closeModal() }, "Keep trying"));
@@ -578,7 +786,8 @@ export class App {
     this.modal = null;
   }
 
-  /* results */
+  /* ---------------- results ---------------- */
+
   private renderResults(v: ClientView): void {
     this.setScreen("results");
     this.closeModal();
@@ -598,28 +807,31 @@ export class App {
           this.toast("No bonus this time", "warn");
         }
       } },
-      r.bonusClaimed ? "Bonus claimed ✔" : `📺 Watch an ad: +${Math.ceil(r.coins * 0.5)} bonus coins`,
+      r.bonusClaimed ? "Bonus claimed ✔" : `Watch an ad: +${Math.ceil(r.coins * 0.5)} bonus coins`,
     );
     this.root.append(
       h(
         "div",
-        { class: "results" },
+        { class: "results", style: `--room:url(${LAYOUTS[r.roomId].background})` },
         h(
           "section",
-          { class: "panel result-card", testid: "results" },
-          h("div", { class: "muted" }, room.name),
-          h("h1", {}, r.escaped ? "You escaped!" : "Run over"),
-          h("div", { class: "stars", testid: "stars" }, "★".repeat(r.stars) + "☆".repeat(3 - r.stars)),
+          { class: "panel result-card certificate", testid: "results" },
+          h("div", { class: "cert-kicker" }, room.name),
+          h("h1", {}, r.escaped ? "Case closed" : "The trail went cold"),
+          h("div", { class: "stars", testid: "stars", title: `${r.stars} of 3 stars` }, "★".repeat(r.stars) + "☆".repeat(3 - r.stars)),
           h("p", { class: "ending" }, story?.ending ?? ""),
-          h("div", { class: "stat-grid" },
+          h(
+            "div",
+            { class: "stat-grid" },
             h("div", {}, h("small", {}, "Time"), h("b", {}, fmtTime(r.elapsedSeconds))),
             h("div", {}, h("small", {}, "Score"), h("b", { testid: "score" }, String(r.score))),
-            h("div", {}, h("small", {}, "Wrong guesses"), h("b", {}, String(r.wrongGuesses))),
+            h("div", {}, h("small", {}, "Wrong codes"), h("b", {}, String(r.wrongGuesses))),
             h("div", {}, h("small", {}, "Hints"), h("b", {}, String(r.hintsUsed))),
           ),
-          h("div", { class: "coins-earned", testid: "result-coins" }, `+${r.coins} coins (everyone)`),
+          h("div", { class: "team" }, ...v.players.filter((p) => !p.left).map((p) => h("div", { class: "team-member" }, portrait(p.role, p.customization.color, 96, "bust"), h("small", {}, p.customization.name)))),
+          h("div", { class: "coins-earned", testid: "result-coins" }, `+${r.coins} coins for everyone`),
           h("div", { class: "wallet", testid: "wallet-coins" }, `Wallet: 🪙 ${v.wallet?.coins ?? 0}`),
-          h("div", { class: "row actions" }, bonusBtn, isHost ? h("button", { class: "btn big", testid: "next-room", onclick: () => this.send({ type: "next_room" }) }, "Next room →") : h("span", { class: "muted" }, "Waiting for the host to pick the next room…")),
+          h("div", { class: "row actions" }, bonusBtn, isHost ? h("button", { class: "btn big", testid: "next-room", onclick: () => this.send({ type: "next_room" }) }, "Next case →") : h("span", { class: "muted" }, "Waiting for the host to pick the next case…")),
         ),
         this.chatPanel,
       ),

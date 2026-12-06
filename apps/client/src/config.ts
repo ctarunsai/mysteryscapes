@@ -15,8 +15,11 @@ export function apiUrl(path: string): string {
 const params = new URLSearchParams(location.search);
 
 export type AdProviderName = "dev" | "none" | "crazygames" | "poki" | "adsense";
-/** VITE_AD_PROVIDER at build time; `?ads=` overrides for testing. */
-export const AD_PROVIDER = ((params.get("ads") ?? import.meta.env.VITE_AD_PROVIDER ?? "dev") as AdProviderName);
+/**
+ * VITE_AD_PROVIDER at build time; `?ads=` overrides for testing. Player (production) builds default to "none" so the
+ * striped dev placeholder never shows to real players; the dev placeholder is the default only under `vite dev`.
+ */
+export const AD_PROVIDER = ((params.get("ads") ?? import.meta.env.VITE_AD_PROVIDER ?? (import.meta.env.DEV ? "dev" : "none")) as AdProviderName);
 /** Dev mock ad length (ms). `?adms=500` speeds it up for tests. */
 export const DEV_AD_MS = Number(params.get("adms") ?? 3000);
 export const ADSENSE_CLIENT = (import.meta.env.VITE_ADSENSE_CLIENT as string | undefined) ?? "";
