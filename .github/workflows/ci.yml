@@ -77,6 +77,12 @@ jobs:
         if: steps.e2e.outputs.present == 'true'
         run: npm run test:e2e
 
+      - name: Playtest-1 regression (backgrounded teammate stays; clue discovery)
+        if: steps.e2e.outputs.present == 'true'
+        run: npm run test:e2e:playtest1
+        env:
+          SCREENSHOT_DIR: e2e/screenshots/playtest-1
+
       - name: Upload screenshots / artifacts
         if: always() && steps.e2e.outputs.present == 'true'
         uses: actions/upload-artifact@v6
