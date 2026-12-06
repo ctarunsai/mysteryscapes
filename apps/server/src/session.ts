@@ -4,27 +4,9 @@
  * so the rules live in @mysteryscapes/game-core and this file only does I/O plumbing.
  */
 import {
-  HINT_COIN_COST,
-  addPlayer,
-  createRoom,
-  expireDisconnected,
-  findByToken,
-  handleMessage,
-  isValidProfileId,
-  MAX_MESSAGE_BYTES,
-  PROTOCOL_VERSION,
-  removePlayer,
-  sanitizeCustomization,
-  setConnected,
-  toClientView,
-  type ClientMessage,
-  type Effect,
-  type Outgoing,
-  type ProfileStore,
-  type Reply,
-  type RoomState,
-  type ServerMessage,
-  type Wallet,
+  HINT_COIN_COST, addPlayer, createRoom, expireDisconnected, findByToken, handleMessage, isValidProfileId, MAX_MESSAGE_BYTES,
+  PROTOCOL_VERSION, removePlayer, sanitizeCustomization, setConnected, toClientView,
+  type ClientMessage, type Effect, type Outgoing, type ProfileStore, type Reply, type RoomState, type ServerMessage, type Wallet,
 } from "@mysteryscapes/game-core";
 
 export interface Conn {
@@ -50,18 +32,12 @@ export class RoomSession {
   private queue: Promise<void> = Promise.resolve();
   lastActivity: number;
 
-  constructor(
-    readonly code: string,
-    private deps: SessionDeps,
-    restored?: RoomState,
-    markAllDisconnected = true,
-  ) {
+  constructor(readonly code: string, private deps: SessionDeps, restored?: RoomState, markAllDisconnected = true) {
     this.state = restored ?? createRoom(code, deps.now());
     this.lastActivity = deps.now();
     if (restored && markAllDisconnected) {
       // After a restart nobody is connected yet; start their grace periods now.
-      for (const p of this.state.players)
-        if (p.connected) setConnected(this.state, p.id, false, deps.now());
+      for (const p of this.state.players) if (p.connected) setConnected(this.state, p.id, false, deps.now());
     }
   }
 
@@ -76,24 +52,18 @@ export class RoomSession {
 
   /** Players currently in their reconnect grace period (hosts use this to schedule expiry alarms). */
   get hasPendingDisconnects(): boolean {
-    return this.state.players.some(
-      (p) => !p.left && !p.connected && p.disconnectedAt !== null,
-    );
+    return this.state.players.some((p) => !p.left && !p.connected && p.disconnectedAt !== null);
   }
 
   /** After a host restart/hibernation: mark players without a live socket as disconnected. */
   reconcileConnections(): void {
     const live = new Set(this.conns.values());
-    for (const p of this.state.players)
-      if (p.connected && !live.has(p.id))
-        setConnected(this.state, p.id, false, this.deps.now());
+    for (const p of this.state.players) if (p.connected && !live.has(p.id)) setConnected(this.state, p.id, false, this.deps.now());
   }
 
   /** Raw frame from a socket. Processed strictly in order. */
   receive(conn: Conn, raw: string): Promise<void> {
-    this.queue = this.queue
-      .then(() => this.process(conn, raw))
-      .catch((e) => this.deps.log?.("session error", String(e)));
+    this.queue = this.queue.then(() => this.process(conn, raw)).catch((e) => this.deps.log?.("session error", String(e)));
     return this.queue;
   }
 
@@ -163,10 +133,7 @@ export class RoomSession {
     const now = this.deps.now();
     for (const [conn, pid] of this.conns) {
       if (!pid) continue;
-      this.sendTo(conn, {
-        type: "state",
-        view: toClientView(this.state, pid, this.walletFor(pid), now),
-      });
+      this.sendTo(conn, { type: "state", view: toClientView(this.state, pid, this.walletFor(pid), now) });
     }
     this.deps.onChange?.(this.state);
   }
@@ -184,23 +151,11 @@ export class RoomSession {
     for (const fx of effects) {
       try {
         if (fx.fx === "award") {
-          const prof = await this.deps.store.addCoins(
-            fx.profileId,
-            fx.amount,
-            fx.reason,
-          );
-          this.wallets.set(fx.profileId, {
-            coins: prof.coins,
-            unlocked: prof.unlocked,
-          });
+          const prof = await this.deps.store.addCoins(fx.profileId, fx.amount, fx.reason);
+          this.wallets.set(fx.profileId, { coins: prof.coins, unlocked: prof.unlocked });
         } else if (fx.fx === "record_run") {
           await this.deps.store.recordRun(fx.record);
-          this.deps.log?.("run finished", {
-            runId: fx.record.runId,
-            seed: fx.record.seed,
-            generatorVersion: fx.record.generatorVersion,
-            stars: fx.record.stars,
-          });
+          this.deps.log?.("run finished", { runId: fx.record.runId, seed: fx.record.seed, generatorVersion: fx.record.generatorVersion, stars: fx.record.stars });
         }
       } catch (e) {
         this.deps.log?.("effect failed", String(e));
@@ -221,13 +176,11 @@ export class RoomSession {
   private async process(conn: Conn, raw: string): Promise<void> {
     if (!this.conns.has(conn)) return;
     this.lastActivity = this.deps.now();
-    if (raw.length > MAX_MESSAGE_BYTES)
-      return this.error(conn, "too_big", "Message too large");
+    if (raw.length > MAX_MESSAGE_BYTES) return this.error(conn, "too_big", "Message too large");
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw);
-      if (!msg || typeof msg !== "object" || typeof msg.type !== "string")
-        throw new Error("bad");
+      if (!msg || typeof msg !== "object" || typeof msg.type !== "string") throw new Error("bad");
     } catch {
       return this.error(conn, "bad_json", "Malformed message");
     }
@@ -236,20 +189,12 @@ export class RoomSession {
 
     if (msg.type === "hello") {
       if (pid) return this.error(conn, "already_joined", "Already joined");
-      if (!isValidProfileId(msg.profileId))
-        return this.error(conn, "bad_profile", "Invalid profile id");
+      if (!isValidProfileId(msg.profileId)) return this.error(conn, "bad_profile", "Invalid profile id");
       const wallet = await this.loadWallet(msg.profileId);
       const playerId = "pl_" + this.deps.randomHex(6);
       const token = this.deps.randomHex(16);
-      const customization = sanitizeCustomization(
-        msg.customization,
-        wallet.unlocked,
-      );
-      const r = addPlayer(
-        this.state,
-        { id: playerId, token, profileId: msg.profileId, customization },
-        now,
-      );
+      const customization = sanitizeCustomization(msg.customization, wallet.unlocked);
+      const r = addPlayer(this.state, { id: playerId, token, profileId: msg.profileId, customization }, now);
       if (!r.ok) {
         this.error(conn, "join_failed", r.error ?? "Cannot join");
         conn.close(4003, "join failed");
@@ -257,22 +202,12 @@ export class RoomSession {
       }
       this.conns.set(conn, playerId);
       conn.bind?.(playerId);
-      this.sendTo(conn, {
-        type: "welcome",
-        playerId,
-        token,
-        roomCode: this.code,
-        protocol: PROTOCOL_VERSION,
-      });
+      this.sendTo(conn, { type: "welcome", playerId, token, roomCode: this.code, protocol: PROTOCOL_VERSION });
       return this.apply(conn, r);
     }
 
     if (msg.type === "resume") {
-      const p = findByToken(
-        this.state,
-        String(msg.playerId),
-        String(msg.token),
-      );
+      const p = findByToken(this.state, String(msg.playerId), String(msg.token));
       if (!p) {
         this.error(conn, "resume_failed", "Your seat in this room has expired");
         return;
@@ -290,13 +225,7 @@ export class RoomSession {
       conn.bind?.(p.id);
       await this.loadWallet(p.profileId);
       await this.ensureWallets();
-      this.sendTo(conn, {
-        type: "welcome",
-        playerId: p.id,
-        token: p.token,
-        roomCode: this.code,
-        protocol: PROTOCOL_VERSION,
-      });
+      this.sendTo(conn, { type: "welcome", playerId: p.id, token: p.token, roomCode: this.code, protocol: PROTOCOL_VERSION });
       return this.apply(conn, setConnected(this.state, p.id, true, now));
     }
 
@@ -307,48 +236,20 @@ export class RoomSession {
     await this.ensureWallets();
 
     if (msg.type === "set_customization") {
-      const w =
-        this.wallets.get(me.profileId) ?? (await this.loadWallet(me.profileId));
+      const w = this.wallets.get(me.profileId) ?? (await this.loadWallet(me.profileId));
       const clean = sanitizeCustomization(msg.customization, w.unlocked);
-      return this.apply(
-        conn,
-        handleMessage(
-          this.state,
-          pid,
-          { type: "set_customization", customization: clean },
-          { now, random: this.deps.random },
-        ),
-      );
+      return this.apply(conn, handleMessage(this.state, pid, { type: "set_customization", customization: clean }, { now, random: this.deps.random }));
     }
     if (msg.type === "buy") {
-      const res = await this.deps.store.purchase(
-        me.profileId,
-        String(msg.itemId),
-      );
-      this.wallets.set(me.profileId, {
-        coins: res.profile.coins,
-        unlocked: res.profile.unlocked,
-      });
-      this.sendTo(conn, {
-        type: "event",
-        event: {
-          e: "purchase",
-          ok: res.ok,
-          itemId: String(msg.itemId),
-          error: res.ok ? undefined : res.error,
-        },
-      });
+      const res = await this.deps.store.purchase(me.profileId, String(msg.itemId));
+      this.wallets.set(me.profileId, { coins: res.profile.coins, unlocked: res.profile.unlocked });
+      this.sendTo(conn, { type: "event", event: { e: "purchase", ok: res.ok, itemId: String(msg.itemId), error: res.ok ? undefined : res.error } });
       this.broadcastState();
       return;
     }
     if (msg.type === "hint" && msg.viaCoins) {
       const w = await this.loadWallet(me.profileId);
-      if (w.coins < HINT_COIN_COST)
-        return this.error(
-          conn,
-          "rejected",
-          `A hint costs ${HINT_COIN_COST} coins`,
-        );
+      if (w.coins < HINT_COIN_COST) return this.error(conn, "rejected", `A hint costs ${HINT_COIN_COST} coins`);
     }
     if (msg.type === "leave") {
       const r = removePlayer(this.state, pid);
@@ -358,10 +259,7 @@ export class RoomSession {
       conn.close(1000, "left");
       return;
     }
-    return this.apply(
-      conn,
-      handleMessage(this.state, pid, msg, { now, random: this.deps.random }),
-    );
+    return this.apply(conn, handleMessage(this.state, pid, msg, { now, random: this.deps.random }));
   }
 }
 
@@ -371,7 +269,6 @@ export function isRoomCode(s: string): boolean {
 }
 export function makeRoomCode(randomByte: () => number): string {
   let c = "";
-  for (let i = 0; i < 5; i++)
-    c += ROOM_CODE_ALPHABET[randomByte() % ROOM_CODE_ALPHABET.length];
+  for (let i = 0; i < 5; i++) c += ROOM_CODE_ALPHABET[randomByte() % ROOM_CODE_ALPHABET.length];
   return c;
 }
