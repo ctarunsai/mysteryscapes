@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
  * Downloads every CC0 asset listed in assets.manifest.mjs and optimises it for the web:
- *  - glTF models: meshopt geometry + KTX2 (Basis ETC1S) textures, max 1024 px (Poly Haven 1k sources).
+ *  - glTF models: meshopt geometry + KTX2 (Basis ETC1S) textures, 512 px (1024 px for hero devices; Poly Haven 1k sources).
  *  - tevy.dev models are already meshopt + KTX2, copied as-is (LOD chosen in the manifest).
  *  - PBR texture sets: KTX2 (ETC1S; normal maps with --normal_mode), with mipmaps.
- *  - HDRIs: 1k .hdr for PMREM environment lighting.
+ *  - HDRIs: 1k .hdr downloaded, then halved to 512x256 (Blender, if BLENDER is set) for PMREM lighting.
  * Requires KTX-Software (toktx + ktx) on PATH, e.g. export PATH=/path/to/KTX-Software/bin:$PATH.
  * Usage: node scripts/fetch-assets.mjs [--force]
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { POLYHAVEN_HDRIS, POLYHAVEN_MODELS, POLYHAVEN_TEXTURES, TEVY_MODELS } from "./assets.manifest.mjs";
@@ -35,7 +35,7 @@ async function phFiles(id) {
   return r.json();
 }
 
-async function polyhavenModel(id, outName, size = 1024, simplifyError = 0) {
+async function polyhavenModel(id, outName, size = 512, simplifyError = 0) {
   const out = join(OUT, "models", `${outName}.glb`);
   if (existsSync(out) && !force) return;
   const files = await phFiles(id);
@@ -48,7 +48,8 @@ async function polyhavenModel(id, outName, size = 1024, simplifyError = 0) {
   // 1) geometry: meshopt, textures resized to <= 1024 px (no recompression yet)
   gt(["optimize", join(dir, `${id}.gltf`), out, "--compress", "meshopt", "--texture-compress", "false", "--texture-size", String(size), ...(simplifyError ? ["--simplify", "true", "--simplify-error", String(simplifyError)] : ["--simplify", "false"]), "--palette", "false"]);
   // 2) KTX2 / Basis ETC1S for every slot: ~8x less GPU memory than PNG/JPEG and small downloads (mid-range phones)
-  gt(["etc1s", out, out, "--quality", "160", "--jobs", "4"]);
+  // hero devices (1024 px, seen in close-up) keep quality 160; props get a lighter 100
+  gt(["etc1s", out, out, "--quality", size >= 1024 ? "160" : "100", "--jobs", "4"]);
 }
 
 async function tevyModel(slug, lod, outName) {
@@ -60,7 +61,7 @@ function toktx(args) {
   execFileSync("toktx", args, { stdio: "inherit" });
 }
 
-async function polyhavenTexture(id) {
+async function polyhavenTexture(id, size = 1024) {
   const files = await phFiles(id);
   const maps = { diff: "Diffuse", nor_gl: "nor_gl", arm: "arm" };
   for (const [key, field] of Object.entries(maps)) {
@@ -74,7 +75,7 @@ async function polyhavenTexture(id) {
     const out = join(OUT, "textures", id, `${key}.ktx2`);
     if (existsSync(out) && !force) continue;
     mkdirSync(dirname(out), { recursive: true });
-    const common = ["--t2", "--genmipmap", "--encode", "etc1s", "--clevel", "2", "--qlevel", "160"];
+    const common = ["--t2", "--genmipmap", ...(size < 1024 ? ["--resize", `${size}x${size}`] : []), "--encode", "etc1s", "--clevel", "2", "--qlevel", "160"];
     if (key === "diff") toktx([...common, "--assign_oetf", "srgb", out, raw]);
     else if (key === "nor_gl") toktx([...common.slice(0, -2), "--qlevel", "220", "--assign_oetf", "linear", out, raw]);
     else toktx([...common, "--assign_oetf", "linear", out, raw]);
@@ -82,23 +83,38 @@ async function polyhavenTexture(id) {
 }
 
 async function polyhavenHdri(id) {
+  const out = join(OUT, "hdri", `${id}.hdr`);
+  if (existsSync(out) && !force) return;
   const files = await phFiles(id);
-  await download(files.hdri["1k"].hdr.url, join(OUT, "hdri", `${id}_1k.hdr`));
+  const raw = join(SRC, "hdri", `${id}_1k.hdr`);
+  await download(files.hdri["1k"].hdr.url, raw);
+  mkdirSync(dirname(out), { recursive: true });
+  // environment lighting only needs a small map: 512x256 is ~4x smaller than the 1k download
+  const blender = process.env.BLENDER;
+  if (!blender) {
+    copyFileSync(raw, out);
+    console.warn("  (BLENDER not set: shipping the 1k HDRI unresized)");
+    return;
+  }
+  const py = `import bpy\nimg = bpy.data.images.load(${JSON.stringify(raw)})\nimg.scale(512, 256)\nimg.filepath_raw = ${JSON.stringify(out)}\nimg.file_format = 'HDR'\nimg.save()\n`;
+  const script = join(SRC, "hdri", "resize.py");
+  writeFileSync(script, py);
+  execFileSync(blender, ["-b", "--python", script], { stdio: "ignore" });
 }
 
 const kb = (f) => (existsSync(f) ? Math.round(statSync(f).size / 1024) : 0);
 for (const [id, out, , size, simplifyError] of POLYHAVEN_MODELS) {
   console.log(`polyhaven model ${id}`);
-  await polyhavenModel(id, out, size ?? 1024, simplifyError ?? 0);
+  await polyhavenModel(id, out, size ?? 512, simplifyError ?? 0);
   console.log(`  -> ${out}.glb ${kb(join(OUT, "models", out + ".glb"))} KB`);
 }
 for (const [slug, lod, out] of TEVY_MODELS) {
   console.log(`tevy model ${slug} lod${lod}`);
   await tevyModel(slug, lod, out);
 }
-for (const [id] of POLYHAVEN_TEXTURES) {
+for (const [id, , size] of POLYHAVEN_TEXTURES) {
   console.log(`polyhaven texture ${id}`);
-  await polyhavenTexture(id);
+  await polyhavenTexture(id, size ?? 1024);
 }
 for (const [id] of POLYHAVEN_HDRIS) {
   console.log(`polyhaven hdri ${id}`);
