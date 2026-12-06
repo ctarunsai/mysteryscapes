@@ -182,3 +182,14 @@ Details:
 | Content | code (`content/rooms.ts`, `content/catalog.ts`) | rooms, objects, stories, skins, roles, cosmetics, emotes, quick phrases |
 
 **Later (Supabase Postgres, from the plan):** `players`, `profiles`, an append-only `wallet_ledger` with a unique `idempotency_key` (balance is the sum of deltas, written only by the server), `items`, `inventory`, `runs` (seed, generator_version, duration, hints, wrong guesses, stars), `progress`, `challenge_seeds`, and `events` (analytics). A Supabase store will implement the same `ProfileStore` interface, so the room code doesn't change.
+
+## Presence, away and reconnects (playtest 1)
+
+- A player's seat is kept for `RECONNECT_GRACE_MS` after their socket drops: 2 min in the lobby, **5 min mid-run**, 3 min on results. Teammates see them dimmed with a 💤 "away" badge (`ViewPlayer.away = !connected || away`). Avatars are never hidden or removed just because poses stopped arriving.
+- Clients send `{type:"presence", away}` on `visibilitychange`, a plain-text `hb` heartbeat every 20 s (answered as `hb-ack`; on Cloudflare by `setWebSocketAutoResponse`, so a hibernated room is not woken), and `{type:"sync"}` to get a fresh personal view. On `visibilitychange`/`focus`/`pageshow`/`online`/`resume` the client reconnects at once if the socket is gone, or probes it with `hb` and reconnects if there is no reply within 4 s (phones can kill sockets silently). Reconnects never give up while the page is visible.
+- If the grace still runs out mid-run, the same profile can take its seat back with `hello` (its clues were already handed to teammates).
+
+## Clue discovery (playtest 1)
+
+- `ViewRun.myClueCount` = how many clues for the current lock are yours and how many you found (your own info only).
+- `ViewRun.glintAt` / `glint`: your own unfound clue spots for the current lock, sent only after `GLINT_DELAY_MS` (75 s) from when the lock appeared, or straight away once a hint was taken for it. The client asks for a `sync` at `glintAt`. Teammates' spots are never sent.

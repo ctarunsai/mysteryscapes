@@ -11,3 +11,4 @@
 - 23:11 2D playtest1 e2e PASSED (offline 100 s kept seat; resume 268 ms; glint plant,portrait; empty-spot line; counter 1/2). 3D running.
 - 23:15 main CI 47678043534 passed; Deploy 47680552963 passed (80ac75e). Waiting for R2 live results before merging.
 - 23:18 FOUND pre-existing 3D bug: hiding-spot sparkles + pings pinned to top-left (animation transform overrode CSS2D transform) -> fixed with inner element. 3D pt1 PASSED earlier; rerunning for visuals.
+- 23:19 pushed fix/playtest-1 (CI now also runs test:e2e:playtest1)
