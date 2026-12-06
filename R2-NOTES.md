@@ -15,3 +15,5 @@
 1. "3 wrong codes jam the typewriter": the lockout element took more than 5 s to show in CI. The teammate countdown and the release both passed, so only the wait was too short; raised to 15 s.
 2. Lighthouse "Press E" prompt wait: 30 s ran out on a slow CI frame; raised to 60 s, and the walking fix above also helps.
 - waitCloseup default raised from 60 s to 90 s as extra headroom.
+- 20:01 IST: pushed 3d9f00a; lint and unit tests pass locally; branch CI https://github.com/ctarunsai/mysteryscapes/actions/runs/47661205181 running
+- branch CI 47661205181 passed
