@@ -42,6 +42,7 @@ export class App {
   private splitTipShownRun = "";
   private splitTip: HTMLElement | null = null;
   private splitTipRetry = 0;
+  private rateDraft = { key: "", stars: 0, note: "" };
   private lastClueLock = "";
   private screen: Screen | null = null;
   private root: HTMLElement;
@@ -1512,17 +1513,22 @@ export class App {
       box.append(h("span", { class: "muted small" }, "Thanks for rating this case!"));
       return box;
     }
-    let stars = 0;
-    const note = h("input", { class: "rate-note", testid: "rate-note", placeholder: "Anything to tell us? (optional)", maxlength: FEEDBACK_MAX, "aria-label": "Feedback note" });
+    // the results screen re-renders on every room update; keep the half-filled rating so it isn't wiped
+    if (this.rateDraft.key !== key) this.rateDraft = { key, stars: 0, note: "" };
+    const draft = this.rateDraft;
+    let stars = draft.stars;
+    const note = h("input", { class: "rate-note", testid: "rate-note", placeholder: "Anything to tell us? (optional)", maxlength: FEEDBACK_MAX, "aria-label": "Feedback note", value: draft.note });
     note.addEventListener("keydown", (e) => e.stopPropagation());
-    const send = h("button", { class: "btn small", testid: "rate-send", disabled: true, onclick: () => {
+    note.addEventListener("input", () => (draft.note = (note as HTMLInputElement).value));
+    const send = h("button", { class: "btn small", testid: "rate-send", disabled: stars === 0, onclick: () => {
       sessionStorage.setItem(key, "1");
       void this.submitFeedback("rating", (note as HTMLInputElement).value, stars);
       box.replaceChildren(h("span", { class: "muted small" }, "Thanks for rating this case!"));
     } }, "Send");
     const starBtns = [1, 2, 3, 4, 5].map((n) =>
-      h("button", { class: "star", testid: `rate-${n}`, "aria-label": `${n} star${n > 1 ? "s" : ""}`, onclick: () => {
+      h("button", { class: `star${n <= stars ? " on" : ""}`, testid: `rate-${n}`, "aria-label": `${n} star${n > 1 ? "s" : ""}`, onclick: () => {
         stars = n;
+        draft.stars = n;
         starBtns.forEach((b, i) => b.classList.toggle("on", i < n));
         (send as HTMLButtonElement).disabled = false;
       } }, "★"),
