@@ -29,7 +29,7 @@ describe("3D rooms map every game-core object id", () => {
     it(`${id}: every object is an interactable with the same kind`, () => {
       const src = readFileSync(join(__dirname, "..", "src", "three", "rooms", `${id}.ts`), "utf8");
       for (const o of getRoom(id).objects) {
-        const re = new RegExp(`interact\\(\\s*"${o.id}"[^)]*?"${o.kind}"`, "s");
+        const re = new RegExp(`interact\\(\\s*"${o.id}",\\s*label\\("${o.id}"\\),\\s*"${o.kind}"`);
         expect(re.test(src), `${o.id} (${o.kind})`).toBe(true);
       }
     });

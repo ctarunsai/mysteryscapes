@@ -46,6 +46,7 @@ export class World {
   private camTarget = new THREE.Vector3();
   private closeup: Interactable | null = null;
   private closeupT = 0;
+  private viewShift = 0;
   // input
   private keys = new Set<string>();
   joystick = { x: 0, y: 0 };
@@ -432,7 +433,8 @@ export class World {
       const k = 1 - Math.pow(1 - this.closeupT, 3);
       this.camPos.lerp(this.closeup.focus.pos, Math.min(1, k * 0.25 + dt * 4));
       this.camTarget.lerp(this.closeup.focus.target, Math.min(1, k * 0.25 + dt * 4));
-      if (this.me) this.me.root.visible = this.camPos.distanceTo(this.pos.clone().setY(1.2)) > 0.9;
+      // our own body would block the close-up; hide it once the camera starts its glide
+      if (this.me) this.me.root.visible = this.closeupT < 0.25;
     } else {
       if (this.me) this.me.root.visible = true;
       const want = this.desiredCam();
@@ -444,6 +446,12 @@ export class World {
     }
     cam.position.copy(this.camPos);
     cam.lookAt(this.camTarget);
+    // on wide screens the close-up panel covers the right side: shift the projection so the object sits left of centre
+    const vw = this.engine.canvas.clientWidth, vh = this.engine.canvas.clientHeight;
+    const wantShift = this.closeup && vw > 900 ? 0.2 : 0;
+    this.viewShift += (wantShift - this.viewShift) * Math.min(1, dt * 5);
+    if (this.viewShift > 0.002) cam.setViewOffset(vw, vh, vw * this.viewShift, 0, vw, vh);
+    else if (cam.view?.enabled) cam.clearViewOffset();
     for (const c of room.cutaways ?? []) {
       const show = c.plane.distanceToPoint(this.camPos) > 0;
       for (const o of c.objects) o.visible = show;

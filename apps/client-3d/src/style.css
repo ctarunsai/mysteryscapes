@@ -67,7 +67,7 @@ input:focus { outline: 2px solid var(--brass); outline-offset: 1px; }
 .play-box .or { text-align: center; color: var(--muted); margin: 1rem 0 0.6rem; }
 .play-box .btn.primary.big { width: 100%; }
 .how { line-height: 1.7; color: var(--ink-dim); padding-left: 1.2rem; }
-.code-input { font-family: var(--type); letter-spacing: 0.3em; text-transform: uppercase; font-size: 1.2rem; width: 9.5rem; text-align: center; }
+.code-input { font-family: var(--type); letter-spacing: 0.3em; text-transform: uppercase; font-size: 1.2rem; width: 11rem; text-align: center; }
 .customizer .preview { position: relative; width: 120px; height: 150px; display: grid; place-items: end center; background: radial-gradient(circle at 50% 35%, #4a3726, #1c130c); border-radius: 12px; border: 1px solid #5c4530; overflow: hidden; }
 .customizer .preview img { height: 140px; object-fit: contain; position: relative; z-index: 1; }
 .customizer .preview .ring { position: absolute; bottom: 6px; width: 70px; height: 14px; border-radius: 50%; border: 3px solid var(--pc); opacity: .85; }

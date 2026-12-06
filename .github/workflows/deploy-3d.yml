@@ -1,0 +1,71 @@
+name: Deploy 3D client
+
+# Manual only (Actions -> "Deploy 3D client" -> Run workflow). Does not touch deploy.yml or the classic Pages project.
+# Builds apps/client-3d against the live room server and deploys it to the Cloudflare Pages project "mysteryscapes-3d".
+# The 3D client needs the presence protocol (game-core `pose` / `set_inspecting`), and the server must allow the
+# mysteryscapes-3d.pages.dev origin (apps/server/wrangler.toml ALLOWED_ORIGIN). Both ship with this branch's server:
+# either merge feat/3d into main (deploy.yml then redeploys the Worker), or tick "deploy_worker" below.
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_worker:
+        description: "Also redeploy the room server Worker from this ref (backward compatible with the classic client)"
+        type: boolean
+        default: false
+      server_url:
+        description: "Room server URL the client talks to"
+        type: string
+        default: "https://mysteryscapes-server.ctarunsai.workers.dev"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-3d
+  cancel-in-progress: false
+
+env:
+  PAGES_PROJECT: mysteryscapes-3d
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck -w @mysteryscapes/client-3d && npm test -w @mysteryscapes/client-3d && npm test -w @mysteryscapes/game-core
+
+      - name: Deploy room server (optional)
+        if: ${{ inputs.deploy_worker }}
+        working-directory: apps/server
+        run: npx wrangler deploy
+
+      - name: Build 3D client
+        env:
+          VITE_SERVER_URL: ${{ inputs.server_url }}
+          VITE_AD_PROVIDER: none
+        run: npm run build -w @mysteryscapes/client-3d
+
+      - name: Ensure Pages project exists
+        working-directory: apps/client-3d
+        run: npx wrangler pages project create "$PAGES_PROJECT" --production-branch main || echo "Pages project already exists (ok)"
+
+      - name: Deploy to Cloudflare Pages
+        working-directory: apps/client-3d
+        run: npx wrangler pages deploy dist --project-name "$PAGES_PROJECT" --branch main --commit-dirty=true
+
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "https://$PAGES_PROJECT.pages.dev/" | grep -q "Mysteryscapes"; then echo "live: https://$PAGES_PROJECT.pages.dev"; exit 0; fi
+            sleep 6
+          done
+          echo "::warning::Pages site not reachable yet"

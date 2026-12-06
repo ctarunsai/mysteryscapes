@@ -96,7 +96,8 @@ await shot(host, "01-lobby.png");
 async function playRoom(roomId, label) {
   await host.click(`[data-testid=room-select-${roomId}]`);
   for (const p of [host, guest]) {
-    const me = (await view(p)).players.find((x) => x.id === (await view(p)).you);
+    const pv = await view(p);
+    const me = pv.players.find((x) => x.id === pv.you);
     if (!me.ready) await p.click("[data-testid=ready]");
   }
   await until(host, (v) => v.players.every((p) => p.ready), "all ready");

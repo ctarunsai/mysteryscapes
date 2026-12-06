@@ -15,6 +15,6 @@ export default defineConfig({
     },
   },
   preview: { port: 4174 },
-  build: { outDir: "dist",
-    assetsDir: "static", chunkSizeWarningLimit: 1500, target: "es2022", assetsInlineLimit: 0 },
+  // hashed JS/CSS go to /static so they never collide with the un-hashed models/textures in /assets
+  build: { outDir: "dist", assetsDir: "static", chunkSizeWarningLimit: 1500, target: "es2022", assetsInlineLimit: 0 },
 });

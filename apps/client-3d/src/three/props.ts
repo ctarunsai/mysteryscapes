@@ -633,3 +633,62 @@ export function morseKey(): THREE.Group {
   g.add(knob);
   return g;
 }
+
+/** Painted astronomical dial (stars, zodiac ring, sun and moon) for the Study clock's hood. Its hand turns slowly. */
+export function astroDial(radius: number): { group: THREE.Group; hand: THREE.Object3D } {
+  const tex = canvasTexture(512, 512, (c, w) => {
+    const r = w / 2;
+    c.translate(r, r);
+    const g = c.createRadialGradient(0, 0, r * 0.1, 0, 0, r);
+    g.addColorStop(0, "#1f2b57");
+    g.addColorStop(0.75, "#141c3c");
+    g.addColorStop(1, "#0b1026");
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.fill();
+    for (let i = 0; i < 90; i++) {
+      const a = (i * 2.399) % (Math.PI * 2), d = r * 0.15 + (((i * 37) % 100) / 100) * r * 0.55;
+      c.fillStyle = `rgba(255,240,200,${0.35 + ((i * 13) % 10) / 20})`;
+      c.fillRect(Math.cos(a) * d, Math.sin(a) * d, 2, 2);
+    }
+    c.strokeStyle = "#d8b36a";
+    c.lineWidth = 6;
+    for (const rr of [0.98, 0.78, 0.74]) {
+      c.beginPath();
+      c.arc(0, 0, r * rr, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.fillStyle = "#e8c97e";
+    c.font = `${Math.round(r * 0.13)}px serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    const sym = ["♈", "♉", "♊", "♋", "♌", "♍", "♎", "♏", "♐", "♑", "♒", "♓"];
+    sym.forEach((s, i) => {
+      const a = (i / sym.length) * Math.PI * 2 - Math.PI / 2;
+      c.fillText(s, Math.cos(a) * r * 0.87, Math.sin(a) * r * 0.87);
+    });
+    c.fillStyle = "#f2c94c";
+    c.beginPath();
+    c.arc(-r * 0.3, -r * 0.18, r * 0.11, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#efe6cf";
+    c.beginPath();
+    c.arc(r * 0.3, r * 0.2, r * 0.1, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#1a2348";
+    c.beginPath();
+    c.arc(r * 0.34, r * 0.17, r * 0.09, 0, Math.PI * 2);
+    c.fill();
+  });
+  const group = new THREE.Group();
+  const face = new THREE.Mesh(new THREE.CircleGeometry(radius, 48), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.1, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.12 }));
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.06, 12, 48), brass());
+  const hand = new THREE.Group();
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.06, radius * 0.85, 0.004), brass());
+  blade.position.y = radius * 0.38;
+  hand.add(blade);
+  hand.position.z = 0.006;
+  group.add(face, bezel, hand);
+  return { group, hand };
+}

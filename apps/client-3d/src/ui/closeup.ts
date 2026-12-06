@@ -105,7 +105,7 @@ function deviceWidget(pub: PuzzlePublic, d: CloseupDeps): HTMLElement {
         draw();
       };
       draw();
-      const typed = h("input", { class: "code-input", testid: "answer-digits", inputmode: "numeric", maxlength: input.length, placeholder: "type the code", autocomplete: "off" });
+      const typed = h("input", { class: "code-input", testid: "answer-digits", inputmode: "numeric", maxlength: input.length, placeholder: "or type it", autocomplete: "off" });
       typed.addEventListener("input", () => {
         typed.value = typed.value.replace(/\D/g, "").slice(0, input.length);
         typed.value.split("").forEach((ch, i) => (digits[i] = Number(ch)));

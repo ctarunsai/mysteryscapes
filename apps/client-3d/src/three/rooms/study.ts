@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { getRoom } from "@mysteryscapes/game-core";
 import { boxShell, Placer, withRepeat, type BuildCtx, type BuiltRoom } from "./types";
-import { fireplace, globe, mesh, moonWindow, panelDoor, typewriter, wallSafe } from "../props";
+import { astroDial, fireplace, globe, mesh, moonWindow, panelDoor, typewriter, wallSafe } from "../props";
 
 const W = 10, D = 8, H = 3.4;
 
@@ -125,6 +125,11 @@ export async function buildStudy(ctx: BuildCtx): Promise<BuiltRoom> {
   pictureLight.target.position.set(-1.55, 1.8, -D / 2);
   scene.add(pictureLight, pictureLight.target);
 
+  // painted astronomical dial on the clock hood (the Poly Haven clock has a plain face)
+  const cb = new THREE.Box3().setFromObject(clock);
+  const dial = astroDial(Math.min(0.16, (cb.max.x - cb.min.x) * 0.3));
+  dial.group.position.set(0, cb.max.y * 0.81, cb.max.z + 0.012);
+  clock.add(dial.group);
   P.interact("astro_clock", label("astro_clock"), "device", clock, { x: -0.3, z: -D / 2 + 0.26, footprint: { w: 0.62, d: 0.46 }, focus: { dist: 0.75, height: 1.8, targetY: 1.72 } });
 
   const door = panelDoor(withRepeat(darkWood, 1, 2), trim);
@@ -255,7 +260,7 @@ export async function buildStudy(ctx: BuildCtx): Promise<BuiltRoom> {
     update(dt, t) {
       fire.update(t);
       candleLight.intensity = 0.8 * (0.85 + 0.15 * Math.sin(t * 11 + 2));
-      lampLight.intensity *= 1; // steady oil lamp
+      dial.hand.rotation.z = -t * 0.05;
       void dt;
     },
   };
