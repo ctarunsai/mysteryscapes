@@ -58,6 +58,10 @@ export class Engine {
   private frameNo = 0;
   stats: FrameStats = { fps: 0, frameMs: 0, drawCalls: 0, triangles: 0 };
   onFrame: (dt: number, t: number) => void = () => {};
+  /** Reliability: the GPU dropped our WebGL context (driver reset, tab in background on mobile, too many contexts). */
+  onContextLost: () => void = () => {};
+  onContextRestored: () => void = () => {};
+  contextLost = false;
 
   constructor(readonly canvas: HTMLCanvasElement, quality: Quality = defaultQuality()) {
     this.quality = quality;
@@ -70,6 +74,27 @@ export class Engine {
     this.renderer.info.autoReset = false;
     this.applyQuality(quality);
     window.addEventListener("resize", () => this.resize());
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault(); // tells the browser we want the context back
+      this.contextLost = true;
+      this.onContextLost();
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      this.contextLost = false;
+      // three.js re-initialises its GL state itself; our post stack's render targets are rebuilt here
+      this.buildComposer();
+      this.resize();
+      this.onContextRestored();
+    });
+  }
+
+  /** Test/debug hook: simulate a GPU reset (WEBGL_lose_context), restoring after `ms`. */
+  simulateContextLoss(ms = 1500): boolean {
+    const ext = this.renderer.getContext().getExtension("WEBGL_lose_context");
+    if (!ext) return false;
+    ext.loseContext();
+    setTimeout(() => ext.restoreContext(), ms);
+    return true;
   }
 
   get shadowMapSize(): number {
@@ -156,7 +181,12 @@ export class Engine {
       const now = performance.now();
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
-      this.onFrame(dt, now / 1000);
+      if (this.contextLost) return;
+      try {
+        this.onFrame(dt, now / 1000);
+      } catch (err) {
+        this.onFrameError(err);
+      }
       const t0 = performance.now();
       this.renderer.info.reset();
       // shadow maps are the most expensive pass (point lights = 6 renders); scenes are mostly static, so
@@ -165,8 +195,12 @@ export class Engine {
       this.renderer.shadowMap.autoUpdate = false;
       if (this.quality === "high" || this.frameNo % 2 === 0) this.renderer.shadowMap.needsUpdate = true;
       if (this.film) this.film.uniforms.time.value = now / 1000;
-      if (this.composer) this.composer.render(dt);
-      else this.renderer.render(this.scene, this.camera);
+      try {
+        if (this.composer) this.composer.render(dt);
+        else this.renderer.render(this.scene, this.camera);
+      } catch (err) {
+        this.onFrameError(err);
+      }
       const t1 = performance.now();
       this.frames.push(now);
       while (this.frames.length && this.frames[0] < now - 1000) this.frames.shift();
@@ -174,6 +208,9 @@ export class Engine {
     };
     requestAnimationFrame(loop);
   }
+
+  /** Reliability: a throwing frame must not kill the loop forever; reported once per message by the app. */
+  onFrameError: (err: unknown) => void = (err) => console.error(err);
 
   stop(): void {
     this.running = false;

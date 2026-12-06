@@ -48,7 +48,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.enabled == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -134,6 +134,7 @@ jobs:
         env:
           VITE_SERVER_URL: ${{ steps.worker.outputs.url }}
           VITE_AD_PROVIDER: none
+          VITE_RELEASE: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: npm run build -w @mysteryscapes/client-3d
 
       - name: Deploy 3D client to Cloudflare Pages
@@ -146,7 +147,38 @@ jobs:
           URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.pages\.dev' /tmp/pages3d-deploy.log | tail -n1)
           echo "url=$URL" >> "$GITHUB_OUTPUT"
 
+      # Fails the Deploy workflow loudly if the live 3D game is broken: 2 headless players join, enter The Study,
+      # see each other and inspect one object, against the exact deployment that was just published.
+      - name: Install Chromium for the post-deploy smoke test
+        run: npx playwright install --with-deps chromium
+
+      - name: Post-deploy smoke test (3D, 2 players)
+        env:
+          BASE_URL: ${{ steps.pages3d.outputs.url || 'https://mysteryscapes-3d.pages.dev' }}
+          SCREENSHOT_DIR: e2e/screenshots/deploy-smoke
+        run: |
+          for i in 1 2 3 4 5 6; do curl -fsS -o /dev/null "$BASE_URL" && break; sleep 10; done
+          npm run test:e2e:3d:smoke-live || { echo "::error::3D post-deploy smoke test FAILED on $BASE_URL"; exit 1; }
+
+      - name: Post-deploy smoke test (3D production URL)
+        env:
+          BASE_URL: https://mysteryscapes-3d.pages.dev
+          SCREENSHOT_DIR: e2e/screenshots/deploy-smoke-prod
+        run: |
+          sleep 20
+          npm run test:e2e:3d:smoke-live || { echo "::error::3D post-deploy smoke test FAILED on $BASE_URL"; exit 1; }
+
+      - name: Upload smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: deploy-smoke
+          path: e2e/screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Summary
+        if: always()
         run: |
           {
             echo "## Deployed"

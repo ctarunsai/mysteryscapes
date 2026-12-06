@@ -94,3 +94,85 @@ jobs:
             screenshots/
           if-no-files-found: ignore
           retention-days: 14
+
+  e2e-3d:
+    name: 3D real-player, playtest-1 and reliability (Playwright)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install (from package-lock.json)
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Build 3D client + server
+        run: npm run build:3d && npm run build -w @mysteryscapes/server
+
+      - name: Playtest-1 regression, 3D (backgrounded teammate stays as away and resumes; counter, empty-spot line, glint)
+        run: npm run test:e2e:3d:playtest1
+        env:
+          SCREENSHOT_DIR: e2e/screenshots/3d-playtest-1
+
+      - name: 3D real-player test (tab switch mid-room, blind exploration guided by counter/glint/hints, phone viewport)
+        if: success() || failure()
+        run: npm run test:e2e:3d:realplayer
+        env:
+          SCREENSHOT_DIR: e2e/screenshots/3d-realplayer
+
+      - name: 3D reliability (error reports, duplicate tabs, full/closed/in-progress invites, reconnect banner, WebGL loss, host migration)
+        if: success() || failure()
+        run: npm run test:e2e:3d:reliability
+        env:
+          SCREENSHOT_DIR: e2e/screenshots/3d-reliability
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-3d-artifacts
+          path: e2e/screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  e2e-3d-play:
+    name: 3D play-through, all rooms (Playwright)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install (from package-lock.json)
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: 3D play-through (2 players, every room)
+        run: npm run test:e2e:3d
+        env:
+          SCREENSHOT_DIR: e2e/screenshots/3d-play
+          CHROME_PATH: /usr/bin/google-chrome
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-3d-play-artifacts
+          path: e2e/screenshots/
+          if-no-files-found: ignore
+          retention-days: 14

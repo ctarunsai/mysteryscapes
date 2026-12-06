@@ -249,10 +249,29 @@ export function setConnected(s: RoomState, playerId: string, connected: boolean,
   return ok([{ to: "all", event: { e: "info", text } }]);
 }
 
+/** Reliability: a host whose connection has been gone this long hands the host role to a connected teammate. */
+export const HOST_HANDOFF_MS = 20_000;
+
+/** Host migration: if the host has been disconnected for HOST_HANDOFF_MS, the longest-seated connected player becomes host. */
+export function migrateHost(s: RoomState, now: number): Reply {
+  const host = s.players.find((p) => p.id === s.hostId);
+  const hostGone = !host || host.left || (!host.connected && host.disconnectedAt !== null && now - host.disconnectedAt >= HOST_HANDOFF_MS);
+  if (!hostGone) return ok([], [], false);
+  const next = activePlayers(s).find((p) => p.connected && p.id !== s.hostId);
+  if (!next) return ok([], [], false);
+  s.hostId = next.id;
+  return ok([{ to: "all", event: { e: "info", text: `${next.customization.name} is now the host` } }], [], true);
+}
+
 /** Called periodically. Removes players whose reconnect grace expired; mid-run their clues are handed to teammates. */
 export function expireDisconnected(s: RoomState, now: number): Reply {
   const events: Outgoing[] = [];
   let changed = false;
+  const mig = migrateHost(s, now);
+  if (mig.changed) {
+    changed = true;
+    events.push(...mig.events);
+  }
   for (const p of [...s.players]) {
     if (p.connected || p.left || p.disconnectedAt === null) continue;
     if (now - p.disconnectedAt < RECONNECT_GRACE_MS[s.phase]) continue;

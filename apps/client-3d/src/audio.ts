@@ -33,17 +33,39 @@ class AudioEngine {
   onChange: () => void = () => {};
 
   constructor() {
+    // Reliability (mobile Safari): audio may only start inside a real user gesture. iOS counts touchend/click (not
+    // always pointerdown), needs a sound actually played in that gesture, and can leave the context "interrupted"
+    // after a call, Siri or the app switcher. Keep listening for gestures until the context is really running.
     const unlock = () => {
-      this.ensure();
+      const ctx = this.ensure();
+      if (ctx && !this.primed) {
+        try {
+          const src = ctx.createBufferSource();
+          src.buffer = ctx.createBuffer(1, 1, 22050);
+          src.connect(ctx.destination);
+          src.start(0);
+          this.primed = true;
+        } catch {
+          /* ignore */
+        }
+      }
       if (this.wanted !== this.current) this.setAmbience(this.wanted);
     };
-    window.addEventListener("pointerdown", unlock, { passive: true });
-    window.addEventListener("keydown", unlock);
+    for (const ev of ["pointerdown", "touchend", "click", "keydown"]) window.addEventListener(ev, unlock, { passive: true, capture: true });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && this.ctx && this.ctx.state !== "running") void this.ctx.resume().catch(() => {});
+    });
+  }
+  private primed = false;
+  /** Is sound actually playing (context running)? Used by the e2e/reliability checks. */
+  get running(): boolean {
+    return this.ctx?.state === "running";
   }
 
   private ensure(): AudioContext | null {
     if (this.ctx) {
-      if (this.ctx.state === "suspended") void this.ctx.resume();
+      // "interrupted" is Safari's state after a phone call / background; both need resume() from a gesture
+      if (this.ctx.state !== "running" && this.ctx.state !== "closed") void this.ctx.resume().catch(() => {});
       return this.ctx;
     }
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

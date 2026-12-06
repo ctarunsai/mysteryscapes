@@ -8,6 +8,7 @@ import { MemoryProfileStore, reportToFeedback, type ProfileStore } from "@myster
 import { RoomSession, isRoomCode, makeRoomCode, type Conn } from "../session";
 import { corsOrigin, originAllowed, parseAllowedOrigins, roomCreationLimiters, takeAll } from "../security";
 import { FEEDBACK_MAX_BODY, MemoryFeedbackStore, acceptFeedback, adminAuthorized, feedbackLimiters, type FeedbackStore } from "../feedback";
+import { ERRORS_MAX_BODY, acceptClientError, errorLimiters } from "../errors";
 
 export interface ServerOptions {
   port?: number;
@@ -49,6 +50,7 @@ export async function startServer(opts: ServerOptions = {}) {
   };
   const feedbackStore = opts.feedbackStore ?? new MemoryFeedbackStore();
   const fbLimits = feedbackLimiters();
+  const errLimits = errorLimiters();
   const adminToken = opts.adminToken ?? process.env.ADMIN_TOKEN;
   const readBody = (req: IncomingMessage, max: number) =>
     new Promise<string | null>((done) => {
@@ -124,6 +126,27 @@ export async function startServer(opts: ServerOptions = {}) {
         json(res, r.status, r.body, r.retryAfter ? { "Retry-After": String(r.retryAfter) } : {});
       });
       return;
+    }
+    if (url.pathname === "/api/errors" && req.method === "POST") {
+      if (!originAllowed(allowed, req.headers.origin, selfOrigin(req)) && req.headers.origin) return json(res, 403, { error: "origin not allowed" });
+      void readBody(req, ERRORS_MAX_BODY).then(async (raw) => {
+        if (raw === null) return json(res, 413, { error: "too large" });
+        let body: unknown;
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          return json(res, 400, { error: "invalid JSON" });
+        }
+        const r = await acceptClientError(body, { ip: clientKey(req), now: Date.now(), store: feedbackStore, limiters: errLimits, id: randomBytes(8).toString("hex") });
+        json(res, r.status, r.body, r.retryAfter ? { "Retry-After": String(r.retryAfter) } : {});
+      });
+      return;
+    }
+    if (url.pathname === "/api/errors" && req.method === "GET") {
+      if (!adminAuthorized(req.headers.authorization, adminToken)) return json(res, 401, { error: "unauthorized" });
+      const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 100) || 100));
+      const since = Number(url.searchParams.get("since") ?? 0) || undefined;
+      return void feedbackStore.list({ limit, since, kind: "error" }).then((items) => json(res, 200, { items }));
     }
     if (url.pathname === "/api/feedback" && req.method === "GET") {
       if (!adminAuthorized(req.headers.authorization, adminToken)) return json(res, 401, { error: "unauthorized" });

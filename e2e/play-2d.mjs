@@ -65,8 +65,13 @@ async function playRoom2d(pages, roomId, tag) {
   const before = (await chars(host)).find((c) => c.id === me0);
   await host.locator("[data-testid=stage] canvas").click({ position: { x: 5, y: 5 } }).catch(() => {});
   await host.keyboard.down("a");
-  await sleep(1500);
-  const midAnim = (await chars(host)).find((c) => c.id === me0).anim;
+  // sample the walk animation early and keep the best one: after ~1.5 s the character can reach a wall and idle (CI flake)
+  let midAnim = "";
+  for (let t = 0; t < 6 && midAnim !== "walk"; t++) {
+    await sleep(250);
+    midAnim = (await chars(host)).find((c) => c.id === me0).anim;
+  }
+  await sleep(300);
   await host.keyboard.down("w");
   await sleep(450);
   await shot(p2, `${tag}-02-teammate-walking.png`);
@@ -174,8 +179,13 @@ async function playRoom2d(pages, roomId, tag) {
         if (!(jammed && disabled)) await sleep(250);
       }
       check(jammed && disabled, `${tag}: 3 wrong codes jam the ${pub.objectId} (countdown shown, submit disabled)`);
-      const lv = await view(pages[(i + 1) % pages.length]);
-      check(!!lv.run.lockedUntil, `${tag}: teammates get the same lock countdown`);
+      // the teammate's view arrives over its own socket; give it a moment on a slow runner
+      let lv = await view(pages[(i + 1) % pages.length]);
+      for (let t = 0; t < 20 && !lv?.run?.lockedUntil; t++) {
+        await sleep(250);
+        lv = await view(pages[(i + 1) % pages.length]);
+      }
+      check(!!lv?.run?.lockedUntil, `${tag}: teammates get the same lock countdown`);
       await shot(solver, `${tag}-07b-lockout.png`);
       await waitView(pages[0], (v) => !v.run.lockedUntil || v.run.lockedUntil < v.serverNow, "lock released", 20000).catch(() => {});
       await sleep(600);

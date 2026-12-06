@@ -18,8 +18,52 @@ export async function createRoom(): Promise<string> {
 }
 
 export async function roomExists(code: string): Promise<boolean> {
+  return (await roomInfo(code)).exists;
+}
+
+export interface RoomInfo {
+  exists: boolean;
+  phase?: "lobby" | "playing" | "results";
+  players?: number;
+}
+/** GET /api/rooms/:code -> whether it exists, its phase and how many seats are taken (no names). */
+export async function roomInfo(code: string): Promise<RoomInfo> {
   const r = await fetch(apiUrl(`/api/rooms/${code}`));
-  return r.ok;
+  if (!r.ok) return { exists: false };
+  try {
+    const j = (await r.json()) as RoomInfo;
+    return j.exists === false ? { exists: false } : { exists: true, phase: j.phase, players: j.players };
+  } catch {
+    return { exists: false }; // not a room endpoint answer (e.g. a code with letters rooms never use)
+  }
+}
+
+/* ---- Reliability: duplicate tabs. A duplicated tab copies sessionStorage (and with it our seat token). If another
+   live tab already holds that seat, the copy joins as a new player instead of kicking the original off. ---- */
+const TAB_ID = Math.random().toString(36).slice(2);
+let heldSeat: string | null = null;
+const chan: BroadcastChannel | null = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("mysteryscapes3d.seats") : null;
+chan?.addEventListener("message", (ev: MessageEvent) => {
+  const d = ev.data as { q?: string; a?: string; from?: string };
+  if (d?.q && d.q === heldSeat && d.from !== TAB_ID) chan.postMessage({ a: d.q, from: TAB_ID });
+});
+/** True if another open tab of this browser is seated as `playerId` right now. */
+export function seatHeldElsewhere(playerId: string, waitMs = 300): Promise<boolean> {
+  if (!chan) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const on = (ev: MessageEvent) => {
+      const d = ev.data as { a?: string; from?: string };
+      if (d?.a === playerId && d.from !== TAB_ID) done(true);
+    };
+    const done = (v: boolean) => {
+      chan.removeEventListener("message", on);
+      clearTimeout(t);
+      resolve(v);
+    };
+    const t = setTimeout(() => done(false), waitMs);
+    chan.addEventListener("message", on);
+    chan.postMessage({ q: playerId, from: TAB_ID });
+  });
 }
 
 /** Keep-alive: a plain-text "hb" every HEARTBEAT_MS; the socket counts as dead after DEAD_MS without any frame. */
@@ -46,6 +90,10 @@ export class Connection {
   status: NetStatus = "idle";
   onMessage: (m: ServerMessage) => void = () => {};
   onStatus: (s: NetStatus) => void = () => {};
+  /** Reliability: close code of the last socket close (4001 = this seat was opened in another tab). */
+  lastCloseCode = 0;
+  /** Reliability: called when reconnecting keeps failing (attempt 3, 6, 12...) so the app can report it. */
+  onTrouble: (info: { attempts: number; code: number }) => void = () => {};
 
   constructor(
     readonly roomCode: string,
@@ -136,6 +184,7 @@ export class Connection {
     if (this.closedByUser || this.retryTimer) return;
     this.attempts++;
     this.setStatus("reconnecting");
+    if (this.attempts === 3 || this.attempts === 6 || this.attempts % 12 === 0) this.onTrouble({ attempts: this.attempts, code: this.lastCloseCode });
     // Keep trying while visible (capped backoff); while hidden, wake() reconnects as soon as the player is back.
     const delay = Math.min(500 * 2 ** (this.attempts - 1), 8000);
     this.retryTimer = setTimeout(() => {
@@ -190,7 +239,10 @@ export class Connection {
       } catch {
         return;
       }
-      if (m.type === "welcome") sessionStorage.setItem(SEAT_KEY, JSON.stringify({ roomCode: m.roomCode, playerId: m.playerId, token: m.token }));
+      if (m.type === "welcome") {
+        sessionStorage.setItem(SEAT_KEY, JSON.stringify({ roomCode: m.roomCode, playerId: m.playerId, token: m.token }));
+        heldSeat = m.playerId;
+      }
       if (m.type === "error" && m.code === "resume_failed") {
         Connection.clearSeat();
         ws.send(JSON.stringify(this.hello())); // seat expired: join fresh (or take our old seat back mid-run)
@@ -200,6 +252,8 @@ export class Connection {
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       this.ws = null;
+      this.lastCloseCode = ev.code;
+      if (ev.code === 4001) heldSeat = null; // another tab took this seat over
       if (this.hbTimer) clearInterval(this.hbTimer);
       if (this.closedByUser || ev.code === 4003 || ev.code === 4001 || ev.code === 4005 || ev.code === 4006) return this.setStatus("closed");
       this.scheduleRetry();
@@ -224,6 +278,7 @@ export class Connection {
 
   close(): void {
     this.closedByUser = true;
+    heldSeat = null;
     if (this.hbTimer) clearInterval(this.hbTimer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.ws?.close();
