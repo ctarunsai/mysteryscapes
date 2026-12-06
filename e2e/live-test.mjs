@@ -319,6 +319,9 @@ async function main() {
     await sleep(800);
     const canvasBox = await b3.page.locator("[data-testid=stage] canvas").boundingBox();
     record("mobile viewport: game canvas renders on screen", !!canvasBox && canvasBox.width > 200 && canvasBox.x >= -1, canvasBox ? `${Math.round(canvasBox.width)}×${Math.round(canvasBox.height)}` : "missing");
+    const scrollY = await b3.page.evaluate(() => window.scrollY);
+    const cluePanel = await b3.page.locator("[data-testid=clue-list-empty], [data-testid=clue-list]").count();
+    record("mobile viewport: play screen opens at the top with the clue panel rendered", scrollY === 0 && cluePanel === 1, `scrollY ${scrollY}, clue panel ${cluePanel ? "shown" : "missing"}`);
     await shot(b3.page, "B02-mobile-in-game.png");
     const firstHiding = getRoom("study").objects.find((o) => o.kind === "hiding").id;
     await b3.page.tap(`[data-testid=search-${firstHiding}]`);

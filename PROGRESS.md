@@ -25,17 +25,23 @@ It had NOT written: README, lint config, Playwright e2e, screenshots, client ad 
 - No rewarded/interstitial ad UI or portal adapters; no between-room flow; coins only client-side (not server-authoritative).
 - Layout used packages/client + packages/server; brief asks for apps/client + apps/server (moved).
 
-## Status
-See bottom section "Current status" (updated at each milestone).
-
-## Current status
+## Current status (updated 2026-12-06)
 - [x] Step 1: recovery + this file
-- [ ] game-core rework (real solver, templates with structured fragments, clue placement, fallback layouts)
-- [ ] server rework (single port HTTP+WS, session tokens, reconnect, DO wrapper, profile store)
-- [ ] client rework (DOM UI + Phaser room, ads layer + adapters)
-- [ ] unit + integration tests, lint, typecheck
-- [ ] Playwright multi-player e2e + screenshots
-- [ ] README, CI, zip, self-review
+- [x] game-core v2: real solver (candidate enumeration per template), seeded generator with clue placement in room objects, 20 retries then curated fallback layouts, generator version recorded
+- [x] server: transport-agnostic `RoomSession`; Node host (single port HTTP + WS + static client); Cloudflare Worker with `RoomDO` (hibernation API, alarms, debounced snapshots, `deleteAll` after 30 min idle) + `ProfileDO` (SQLite); session tokens + reconnect; origin allow-list
+- [x] client: DOM UI + Phaser room, character customisation, chat/emotes/pings, hint modal (free token / rewarded ad / coins), results + bonus coins, shop, ads layer (dev mock, none, CrazyGames, Poki, AdSense H5 adapters)
+- [x] tests: 58 unit (game-core) + 12 server (8 WebSocket integration with 2–4 clients, 4 origin) — all green; lint + typecheck clean
+- [x] Playwright: `e2e/play-through.mjs` (3→4 players, both rooms, ads flow) and `e2e/live-test.mjs` (2p both rooms, 3p incl. phone, reconnect, hints, CORS, latency, WS frame scan)
+- [x] GitHub private repo + CI (`ci.yml`, green) + CD (`deploy.yml`: workers.dev subdomain bootstrap, Worker, Pages)
+- [x] Deployed: client https://mysteryscapes.pages.dev, server https://mysteryscapes-server.ctarunsai.workers.dev
+- [x] Live tests against the deployed URLs (screenshots in `/workspace/mysteryscapes-artifacts/live/` on the build box)
+- [ ] Later: Supabase auth/persistence adapter, more rooms (6 more from the concept), daily challenge, real ad-portal IDs, analytics pipeline
+
+### Known limitations
+- Guest profiles are unauthenticated (a random id in localStorage); anyone who copies the id gets the wallet. Supabase auth later.
+- Rewarded-ad completion is reported by the client; the server caps it (2 ad hints per run, one bonus per player per result).
+- State is broadcast as a full per-player view on every change (~1.2 KB/frame). Fine for 4 players; diff patches later if needed.
+- The Phaser canvas is small on phones (358 px wide on an iPhone 13); playable via the search buttons, but a phone-first layout is future work.
 
 ## Recovered files
 - package.json
