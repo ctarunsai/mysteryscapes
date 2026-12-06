@@ -174,8 +174,13 @@ async function playRoom2d(pages, roomId, tag) {
         if (!(jammed && disabled)) await sleep(250);
       }
       check(jammed && disabled, `${tag}: 3 wrong codes jam the ${pub.objectId} (countdown shown, submit disabled)`);
-      const lv = await view(pages[(i + 1) % pages.length]);
-      check(!!lv.run.lockedUntil, `${tag}: teammates get the same lock countdown`);
+      // the teammate's view arrives over its own socket; give it a moment on a slow runner
+      let lv = await view(pages[(i + 1) % pages.length]);
+      for (let t = 0; t < 20 && !lv?.run?.lockedUntil; t++) {
+        await sleep(250);
+        lv = await view(pages[(i + 1) % pages.length]);
+      }
+      check(!!lv?.run?.lockedUntil, `${tag}: teammates get the same lock countdown`);
       await shot(solver, `${tag}-07b-lockout.png`);
       await waitView(pages[0], (v) => !v.run.lockedUntil || v.run.lockedUntil < v.serverNow, "lock released", 20000).catch(() => {});
       await sleep(600);
