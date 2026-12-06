@@ -4,6 +4,11 @@ import {
 } from "@mysteryscapes/game-core";
 import { h, clear, fmtTime } from "./dom";
 import { closeupPanel } from "./closeup";
+import { loadPrefs, savePrefs, applyPrefsToDocument, loadAdStats, saveAdStats, canShowInterstitial, LowFpsWatch, type Prefs } from "./prefs";
+import { TUTORIAL_STEPS } from "./tutorial-steps";
+import { shareText, groupCluesByLock, lockoutSecondsFromError, AWARD_NAMES, type ResultExtras } from "./extras";
+
+type ViewResultX = NonNullable<ClientView["result"]> & ResultExtras;
 import { Connection, createRoom, roomExists, type NetStatus } from "../net";
 import { loadProfile, saveProfile, type LocalProfile } from "../profile";
 import { INVITE_CODE } from "../config";
@@ -48,10 +53,19 @@ export class App {
   private lastPuzzleObject: string | null = null;
   private introSeen = "";
   private unread = 0;
+  private prefs: Prefs = loadPrefs();
+  private lowFps = new LowFpsWatch(30, 3);
+  private fpsHandle = 0;
+  private lockUntil = 0; // A4: local mirror of the server's wrong-guess lockout
+  private tutorialStep = -1;
 
   constructor(mount: HTMLElement, private ads: AdManager) {
     const qp = new URLSearchParams(location.search).get("quality");
     if (qp === "low" || qp === "medium" || qp === "high") localStorage.setItem("mysteryscapes3d.quality", qp);
+    applyPrefsToDocument(this.prefs);
+    this.chatLog.setAttribute("aria-live", "polite");
+    this.chatLog.setAttribute("role", "log");
+    this.toastBox.setAttribute("aria-live", "polite");
     this.root = h("div", { class: "app" });
     mount.append(this.root, this.toastBox, this.statusBadge);
     this.chatInput.addEventListener("keydown", (e) => {
@@ -89,6 +103,10 @@ export class App {
       setQuality: (q: Quality) => app.setQuality(q),
       drop: () => app.conn?.dropForTest(),
       abandon: () => app.send({ type: "abandon" }),
+      get prefs() {
+        return app.prefs;
+      },
+      setPrefs: (p: Partial<Prefs>) => app.updatePrefs(p),
       adLog: ads.log,
       /** Debug: average luminance of a direct (no post) render, to detect black frames in headless runs. */
       probe: () => {
@@ -147,6 +165,11 @@ export class App {
     if (m.type === "error") {
       // pose / inspecting chatter can be dropped during transitions; don't toast those
       if (/pose/i.test(m.message)) return;
+      const lock = lockoutSecondsFromError(m.message);
+      if (lock) {
+        this.lockUntil = Date.now() + lock * 1000;
+        this.refreshCloseup(true);
+      }
       this.toast(m.message, "warn");
       if (m.code === "join_failed") {
         Connection.clearSeat();
@@ -166,7 +189,20 @@ export class App {
         saveProfile(this.profile);
       }
       this.ads.setGameplay(m.view.phase === "playing");
-      if (prev?.phase === "results" && m.view.phase === "lobby") void this.ads.interstitial("between_rooms");
+      if (prev?.phase === "playing" && m.view.phase === "results") {
+        const st = loadAdStats();
+        st.roomsFinished += 1;
+        saveAdStats(st);
+      }
+      if (prev?.phase === "results" && m.view.phase === "lobby") {
+        // A10 pacing guard: never in the first two rooms, at most one per 5 minutes
+        const st = loadAdStats();
+        if (canShowInterstitial(st, Date.now())) {
+          void this.ads.interstitial("between_rooms").then((shown) => {
+            if (shown) saveAdStats({ ...loadAdStats(), lastInterstitialAt: Date.now() });
+          });
+        } else this.ads.log.push(`interstitial between_rooms: paced (rooms=${st.roomsFinished})`);
+      }
       this.render();
     }
   }
@@ -259,6 +295,11 @@ export class App {
       else if (this.play.intro?.isConnected) this.play.intro.remove();
       return;
     }
+    if (this.closeup && !this.modal && this.prefs.toggleInteract && e.key.toLowerCase() === "e" && !e.repeat) {
+      e.preventDefault();
+      this.closeCloseup();
+      return;
+    }
     if (this.screen !== "playing" || this.closeup) return;
     const k = e.key.toLowerCase();
     if (k === "tab" || k === "n") {
@@ -298,6 +339,8 @@ export class App {
 
   private teardownWorld(): void {
     window.clearInterval(this.timerHandle);
+    window.clearInterval(this.fpsHandle);
+    this.tutorialStep = -1;
     this.closeup = null;
     this.world?.dispose();
     this.world = null;
@@ -471,8 +514,16 @@ export class App {
         h(
           "header",
           { class: "lobby-head" },
-          h("div", {}, h("div", { class: "muted" }, "Case file"), h("div", { class: "room-code", testid: "room-code" }, v.roomCode)),
-          h("div", { class: "invite" }, h("input", { readonly: true, value: invite, testid: "invite-link" }), h("button", { class: "btn", onclick: () => void navigator.clipboard?.writeText(invite).then(() => this.toast("Invite link copied", "good")) }, "Copy invite")),
+          h("div", {}, h("div", { class: "muted" }, "Case file"), h("div", { class: "room-code big-code", testid: "room-code", "aria-label": `Room code ${v.roomCode.split("").join(" ")}` }, v.roomCode)),
+          h(
+            "div",
+            { class: "invite" },
+            h("input", { readonly: true, value: invite, testid: "invite-link", "aria-label": "Invite link" }),
+            typeof navigator.share === "function"
+              ? h("button", { class: "btn primary", testid: "share-invite", onclick: () => void navigator.share({ title: "Mysteryscapes", text: `Join my Mysteryscapes case (code ${v.roomCode})`, url: invite }).catch(() => undefined) }, "📨 Invite friends")
+              : "",
+            h("button", { class: "btn", testid: "copy-invite", onclick: () => void navigator.clipboard?.writeText(invite).then(() => this.toast("Invite link copied", "good"), () => this.toast(`Code: ${v.roomCode}`, "info")) }, "Copy invite"),
+          ),
           h("div", { class: "wallet", testid: "wallet-coins" }, `🪙 ${v.wallet?.coins ?? 0}`),
           h("button", { class: "btn ghost", testid: "leave", onclick: () => this.leave() }, "Leave"),
         ),
@@ -620,11 +671,17 @@ export class App {
       onPrompt: (it) => {
         (prompt as HTMLElement & { it?: Interactable | null }).it = it;
         prompt.classList.toggle("hidden", !it);
-        if (it) prompt.replaceChildren(h("kbd", {}, isTouch() ? "Tap" : "E"), h("span", {}, it.kind === "door" ? `Check the ${it.label}` : `Inspect ${it.label}`));
+        if (it) {
+          prompt.replaceChildren(h("kbd", {}, isTouch() ? "Tap" : "E"), h("span", {}, it.kind === "door" ? `Check the ${it.label}` : `Inspect ${it.label}`));
+          this.tutorialEvent("prompt");
+        }
       },
       onInteract: (it) => this.openCloseup(it),
     });
     this.world = world;
+    world.lookSensitivity = this.prefs.lookSensitivity;
+    world.invertY = this.prefs.invertY;
+    world.onActivity = (what) => this.tutorialEvent(what);
     world
       .load(run.roomId, run.runId, v)
       .then(() => {
@@ -637,6 +694,127 @@ export class App {
         loading.querySelector("p")!.textContent = `Couldn't load the room: ${String(err?.message ?? err)}`;
       });
     this.timerHandle = window.setInterval(() => this.updateTimer(), 500);
+    // A6: sustained low frame rate on a phone/laptop -> drop to low graphics once (automation browsers excluded)
+    this.lowFps.reset();
+    window.clearInterval(this.fpsHandle);
+    this.fpsHandle = window.setInterval(() => {
+      const e = this.engine;
+      if (!e || !this.world?.room || !this.prefs.autoLowGraphics || e.quality === "low" || navigator.webdriver || document.hidden) return;
+      if (this.lowFps.sample(e.stats.fps)) {
+        this.setQuality("low");
+        this.toast("Switched to low graphics for smoother play (Aa to change)", "info");
+      }
+    }, 1000);
+  }
+
+  /* ---------------- A5 settings ---------------- */
+  private updatePrefs(p: Partial<Prefs>): void {
+    this.prefs = { ...this.prefs, ...p };
+    savePrefs(this.prefs);
+    applyPrefsToDocument(this.prefs);
+    if (this.world) {
+      this.world.lookSensitivity = this.prefs.lookSensitivity;
+      this.world.invertY = this.prefs.invertY;
+    }
+  }
+
+  private openSettings(): void {
+    this.closeModal();
+    const pr = this.prefs;
+    const q = this.engine?.quality ?? "medium";
+    const check = (key: "reducedMotion" | "invertY" | "toggleInteract" | "autoLowGraphics", text: string) =>
+      h("label", { class: "set-row" }, h("input", { type: "checkbox", testid: `pref-${key}`, checked: pr[key], onchange: (e: Event) => this.updatePrefs({ [key]: (e.target as HTMLInputElement).checked }) }), h("span", {}, text));
+    const seg = <T extends string | number>(name: string, opts: [T, string][], cur: T, set: (v: T) => void) =>
+      h("div", { class: "set-row", role: "group", "aria-label": name }, h("span", { class: "set-name" }, name), ...opts.map(([v, l]) => h("button", { class: `chip small${v === cur ? " sel" : ""}`, "aria-pressed": String(v === cur), testid: `pref-${name.toLowerCase().replace(/\W+/g, "-")}-${v}`, onclick: () => { set(v); this.openSettings(); } }, l)));
+    const sens = h("input", { type: "range", min: 0.5, max: 2, step: 0.1, value: pr.lookSensitivity, testid: "pref-look", "aria-label": "Look sensitivity", oninput: (e: Event) => this.updatePrefs({ lookSensitivity: Number((e.target as HTMLInputElement).value) }) });
+    const m = h(
+      "div",
+      { class: "modal", testid: "settings", role: "dialog", "aria-modal": "true", "aria-label": "Settings" },
+      h(
+        "div",
+        { class: "modal-box settings-box" },
+        h("h3", {}, "Settings"),
+        seg<Quality>("Graphics", [["low", "Low"], ["medium", "Medium"], ["high", "High"]], q, (v) => this.setQuality(v)),
+        seg<1 | 1.15 | 1.3>("Text size", [[1, "A"], [1.15, "A+"], [1.3, "A++"]], pr.textScale, (v) => this.updatePrefs({ textScale: v })),
+        h("label", { class: "set-row" }, h("span", { class: "set-name" }, "Look sensitivity"), sens),
+        check("invertY", "Invert vertical look"),
+        check("toggleInteract", "E opens and closes close-ups"),
+        check("reducedMotion", "Reduce motion (no camera sway, softer transitions)"),
+        check("autoLowGraphics", "Lower graphics automatically if the game stutters"),
+        h("div", { class: "row" }, h("button", { class: "btn", testid: "replay-tutorial", onclick: () => { this.closeModal(); this.updatePrefs({ tutorialDone: false }); this.startTutorial(); } }, "Show the tutorial again"), h("button", { class: "btn primary", testid: "settings-close", onclick: () => this.closeModal() }, "Done")),
+      ),
+    );
+    this.modal = m;
+    document.body.append(m);
+    m.querySelector<HTMLElement>("button")?.focus();
+  }
+
+  /* ---------------- A3 onboarding ---------------- */
+  private startTutorial(): void {
+    if (this.prefs.tutorialDone || this.screen !== "playing") return;
+    // automation runs skip the coach marks unless asked for (?tutorial=1)
+    if (navigator.webdriver && !new URLSearchParams(location.search).has("tutorial")) return;
+    this.tutorialStep = 0;
+    this.renderTutorial();
+  }
+
+  private tutorialEvent(what: "move" | "look" | "prompt" | "closeup" | "notebook"): void {
+    if (this.tutorialStep < 0) return;
+    const step = TUTORIAL_STEPS[this.tutorialStep];
+    if (step?.until !== what) return;
+    this.tutorialStep++;
+    if (this.tutorialStep >= TUTORIAL_STEPS.length) this.endTutorial();
+    else this.renderTutorial();
+  }
+
+  private endTutorial(): void {
+    this.tutorialStep = -1;
+    this.play.coach?.remove();
+    this.updatePrefs({ tutorialDone: true });
+  }
+
+  private renderTutorial(): void {
+    const step = TUTORIAL_STEPS[this.tutorialStep];
+    if (!step) return;
+    this.play.coach?.remove();
+    const coach = h(
+      "div",
+      { class: `coach coach-${step.id}`, testid: "coach", role: "status", "aria-live": "polite" },
+      h("div", { class: "eyebrow" }, `Tip ${this.tutorialStep + 1} of ${TUTORIAL_STEPS.length}`),
+      h("b", {}, step.title),
+      h("p", {}, isTouch() ? step.touch : step.desktop),
+      h("div", { class: "row" }, h("button", { class: "btn small ghost", testid: "coach-skip", onclick: () => this.endTutorial() }, "Skip tips"), h("button", { class: "btn small", testid: "coach-next", onclick: () => this.tutorialEvent(step.until as "move") }, "Next")),
+    );
+    this.play.coach = coach;
+    this.root.querySelector(".play3d")?.append(coach);
+  }
+
+  /* ---------------- A4 lockout ---------------- */
+  private lockedUntil(): number {
+    const cur = this.view?.run?.current as { lockedUntil?: number } | null | undefined;
+    const server = cur?.lockedUntil ? cur.lockedUntil - this.clockSkew : 0;
+    return Math.max(this.lockUntil, server);
+  }
+
+  private decorateLockout(panel: HTMLElement): void {
+    const until = this.lockedUntil();
+    if (until <= Date.now()) return;
+    const btns = panel.querySelectorAll<HTMLButtonElement>("[data-testid=submit-answer]");
+    btns.forEach((b) => (b.disabled = true));
+    const note = h("div", { class: "lockout", testid: "lockout", role: "status" });
+    const tick = () => {
+      const left = Math.ceil((until - Date.now()) / 1000);
+      if (left <= 0 || !note.isConnected) {
+        btns.forEach((b) => (b.disabled = false));
+        note.remove();
+        return;
+      }
+      note.textContent = `🔒 Too many wrong tries: the mechanism is jammed for ${left} s`;
+      setTimeout(tick, 250);
+    };
+    panel.prepend(note);
+    note.textContent = "🔒 Jammed";
+    setTimeout(tick, 0);
   }
 
   private joystick(): HTMLElement {
@@ -689,7 +867,7 @@ export class App {
         h("h2", {}, room.tagline),
         h("p", {}, story?.intro ?? ""),
         h("p", { class: "muted small" }, `${run.puzzleCount} locks stand between you and the way out. Search everything that glints — each of you will find different things.`),
-        h("button", { class: "btn primary big", testid: "intro-begin", onclick: () => card.remove() }, "Begin"),
+        h("button", { class: "btn primary big", testid: "intro-begin", onclick: () => { card.remove(); this.startTutorial(); } }, "Begin"),
       ),
     );
     this.play.intro = card;
@@ -714,6 +892,7 @@ export class App {
         h("button", { class: "chip", testid: "hint-tokens", title: "Hints (H)", onclick: () => this.openHintModal() }, `💡 ${run.hintTokens}`),
         h("span", { class: "wallet", testid: "wallet-coins" }, `🪙 ${v.wallet?.coins ?? 0}`),
         h("button", { class: "chip", testid: "quality-toggle", title: "Graphics quality", onclick: () => this.setQuality(q === "low" ? "medium" : q === "medium" ? "high" : "low") }, `⚙ ${q}`),
+        h("button", { class: "chip", testid: "settings-toggle", title: "Settings", "aria-label": "Settings", onclick: () => this.openSettings() }, "Aa"),
         h("button", { class: "chip", testid: "drawer-toggle", title: "Notebook (Tab)", onclick: () => this.toggleDrawer() }, this.unread ? `📓 ${this.unread}` : "📓"),
       ),
     );
@@ -734,6 +913,7 @@ export class App {
     if (tab) this.tab = tab;
     if (this.drawerOpen && this.tab === "chat") this.unread = 0;
     this.play.drawer?.classList.toggle("open", this.drawerOpen);
+    if (this.drawerOpen) this.tutorialEvent("notebook");
     this.renderDrawer();
     this.renderHud();
   }
@@ -762,7 +942,18 @@ export class App {
         cur ? h("div", { class: "current-lock", testid: "puzzle-panel" }, h("div", { class: "eyebrow" }, `Lock ${run.puzzleIndex + 1} · at the ${label(cur.objectId)}`), h("h3", {}, cur.title), h("p", {}, cur.prompt), h("button", { class: "btn small", onclick: () => this.world?.walkTo(cur.objectId) }, "Walk there")) : "",
         h("h4", {}, "Your private clues"),
         v.myClues.length
-          ? h("ul", { class: "clue-list", testid: "clue-list" }, ...v.myClues.map((c) => h("li", { "data-fact": JSON.stringify(c.fact), "data-clue": c.id, testid: "clue", class: c.puzzleId === cur?.id ? "now" : "old" }, h("span", { class: "where" }, label(c.objectId)), c.text)))
+          ? h(
+              "div",
+              { class: "clue-list", testid: "clue-list" },
+              ...groupCluesByLock(v.myClues, run, cur).map((g) =>
+                h(
+                  "section",
+                  { class: `clue-group${g.current ? " now" : " old"}`, testid: "clue-group" },
+                  h("h5", {}, g.title),
+                  h("ul", {}, ...g.clues.map((c) => h("li", { "data-fact": JSON.stringify(c.fact), "data-clue": c.id, testid: "clue", class: g.current ? "now" : "old" }, h("span", { class: "where" }, label(c.objectId)), c.text))),
+                ),
+              ),
+            )
           : h("p", { class: "muted", testid: "clue-list-empty" }, "Search things in the room. Clues meant for you will be noted here."),
       );
     } else if (this.tab === "team") {
@@ -806,6 +997,7 @@ export class App {
     if (it.kind === "hiding") this.send({ type: "inspect", objectId: it.id });
     this.play.closeupLayer?.classList.add("open");
     this.refreshCloseup(true);
+    this.tutorialEvent("closeup");
     setTimeout(() => {
       // the server answers quickly; if it didn't (offline), stop pretending to search
       if (this.closeup?.it.id === it.id && this.closeup.found === null) {
@@ -845,13 +1037,18 @@ export class App {
       it: c.it,
       found: c.found,
       solvedDevices: this.solvedDevices,
-      submit: (answer) => run?.current && this.send({ type: "submit", puzzleId: run.current.id, answer }),
+      submit: (answer) => {
+        const left = Math.ceil((this.lockedUntil() - Date.now()) / 1000);
+        if (left > 0) return this.toast(`The mechanism is jammed. Try again in ${left} s.`, "warn");
+        if (run?.current) this.send({ type: "submit", puzzleId: run.current.id, answer });
+      },
       close: () => this.closeCloseup(),
       typewriter: c.it.id === "typewriter" ? devices?.typewriterText : undefined,
       spinDial: c.it.id === "safe" ? devices?.spinDial : undefined,
     });
     const ping = h("button", { class: "btn ghost small ping-btn", testid: "closeup-ping", onclick: () => this.send({ type: "ping", objectId: c.it.id }) }, "📍 Point this out to the team");
     panel.append(ping);
+    this.decorateLockout(panel);
     layer.replaceChildren(panel);
   }
 
@@ -933,6 +1130,7 @@ export class App {
             h("div", {}, h("small", {}, "Wrong guesses"), h("b", {}, String(r.wrongGuesses))),
             h("div", {}, h("small", {}, "Hints"), h("b", {}, String(r.hintsUsed))),
           ),
+          ...this.resultExtras(v),
           h("div", { class: "coins-earned", testid: "result-coins" }, `+${r.coins} coins (everyone)`),
           h("div", { class: "wallet", testid: "wallet-coins" }, `Wallet: 🪙 ${v.wallet?.coins ?? 0}`),
           h("div", { class: "row actions" }, bonusBtn, isHost ? h("button", { class: "btn big", testid: "next-room", onclick: () => this.send({ type: "next_room" }) }, "Next room →") : h("span", { class: "muted" }, "Waiting for the host to pick the next room…")),
@@ -940,5 +1138,28 @@ export class App {
         this.chatPanel,
       ),
     );
+  }
+
+  /** A7 epilogue, A8 awards (both optional server fields) and the A2 share card. */
+  private resultExtras(v: ClientView): HTMLElement[] {
+    const r = v.result! as ViewResultX;
+    const room = getRoom(r.roomId);
+    const out: HTMLElement[] = [];
+    if (r.epilogue?.length) out.push(h("div", { class: "epilogue", testid: "epilogue" }, h("div", { class: "eyebrow" }, "Case closed"), ...r.epilogue.map((line) => h("p", {}, line))));
+    if (r.awards?.length)
+      out.push(h("div", { class: "awards", testid: "awards" }, ...r.awards.map((a) => h("span", { class: "chip award", testid: "award" }, h("b", {}, a.title ?? AWARD_NAMES[a.awardId] ?? a.awardId), ` ${this.name(a.playerId)}`))));
+    const text = shareText(r, room.name, v.players.filter((p) => !p.left).length, "https://mysteryscapes-3d.pages.dev");
+    out.push(
+      h(
+        "div",
+        { class: "share-card", testid: "share-card" },
+        h("pre", { testid: "share-text" }, text),
+        h("button", { class: "btn", testid: "share-result", onclick: () => {
+          if (typeof navigator.share === "function") void navigator.share({ text }).catch(() => undefined);
+          else void navigator.clipboard?.writeText(text).then(() => this.toast("Result copied: paste it anywhere", "good"));
+        } }, "Share result"),
+      ),
+    );
+    return out;
   }
 }

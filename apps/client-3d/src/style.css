@@ -290,3 +290,36 @@ canvas.gl { display: block; width: 100%; height: 100%; outline: none; touch-acti
 }
 .objective { display: block; margin-top: 0.35rem; font: inherit; font-size: 0.85rem; color: var(--ink-dim); background: rgba(20,14,9,0.65); border: 1px solid #4a3828; border-radius: 999px; padding: 0.25rem 0.7rem; cursor: pointer; }
 .objective b { color: var(--brass-hi); font-family: var(--serif); font-size: 0.98rem; }
+
+/* ---------- approved-now items (A3 A4 A5 A6 A7 A8 A9 A11 A2) ---------- */
+html { font-size: calc(16px * var(--text-scale, 1)); }
+:focus-visible { outline: 3px solid var(--brass-hi); outline-offset: 2px; }
+button:focus:not(:focus-visible) { outline: none; }
+.reduced-motion *, .reduced-motion *::before, .reduced-motion *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+.room-code.big-code { font-size: clamp(2.4rem, 7vw, 3.6rem); user-select: all; }
+.invite { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.settings-box { display: grid; gap: 0.65rem; width: min(480px, 94vw); }
+.set-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.set-row .set-name { min-width: 9rem; color: var(--muted, #cbb89a); }
+.set-row input[type="range"] { flex: 1; accent-color: var(--brass); }
+.set-row input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: var(--brass); }
+.chip.sel { background: var(--brass); color: #20160d; }
+.coach { position: absolute; left: 50%; top: 4.8rem; transform: translateX(-50%); z-index: 40; width: min(420px, 92vw); padding: 0.8rem 1rem; border-radius: 14px; background: rgba(28, 19, 12, 0.92); border: 1px solid var(--brass); box-shadow: 0 10px 30px rgba(0,0,0,0.45); }
+.coach p { margin: 0.3rem 0 0.6rem; }
+.coach .row { justify-content: flex-end; }
+.lockout { padding: 0.5rem 0.75rem; border-radius: 10px; background: rgba(120, 30, 20, 0.35); border: 1px solid #b4533d; margin-bottom: 0.6rem; font-weight: 600; }
+.clue-group { margin-bottom: 0.7rem; }
+.clue-group h5 { margin: 0.2rem 0 0.3rem; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brass-hi); }
+.clue-group.old { opacity: 0.72; }
+.clue-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.epilogue { text-align: left; margin: 0.8rem 0; padding: 0.8rem 1rem; border-left: 3px solid var(--brass); background: rgba(255, 240, 210, 0.05); font-family: var(--type); }
+.epilogue p { margin: 0.25rem 0; }
+.awards { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: center; margin: 0.6rem 0; }
+.share-card { margin: 0.6rem 0; display: grid; gap: 0.4rem; justify-items: center; }
+.share-card pre { white-space: pre-wrap; font-size: 0.85rem; background: rgba(0,0,0,0.25); padding: 0.5rem 0.7rem; border-radius: 8px; margin: 0; }
+/* A6: big thumb-sized Interact button on touch screens */
+@media (pointer: coarse) {
+  .prompt3d { font-size: 1.15rem; padding: 0.95rem 1.4rem; min-height: 56px; border-radius: 999px; left: auto; right: 1rem; bottom: 1.4rem; transform: none; }
+  .prompt3d.hidden { transform: translateY(8px); }
+  .prompt3d kbd { font-size: 1.1rem; }
+}

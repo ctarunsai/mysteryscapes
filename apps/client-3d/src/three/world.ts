@@ -40,6 +40,11 @@ export class World {
   private loadingChars = new Set<string>();
   // camera rig
   private camYaw = 0;
+  /** A5 accessibility: look speed multiplier and inverted vertical look. */
+  lookSensitivity = 1;
+  invertY = false;
+  /** A3 onboarding: fired (repeatedly; caller dedupes) when the player walks or looks around. */
+  onActivity: ((what: "move" | "look") => void) | null = null;
   private camPitch = 0.26;
   private camDist = 3.2;
   private camPos = new THREE.Vector3();
@@ -292,9 +297,10 @@ export class World {
     d.x = e.clientX;
     d.y = e.clientY;
     d.moved += Math.abs(dx) + Math.abs(dy);
-    const s = e.pointerType === "touch" ? 0.008 : 0.005;
+    const s = (e.pointerType === "touch" ? 0.008 : 0.005) * this.lookSensitivity;
     this.camYaw -= dx * s;
-    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * s * 0.8, 0.05, 1.05);
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + (this.invertY ? -dy : dy) * s * 0.8, 0.05, 1.05);
+    if (d.moved > 40) this.onActivity?.("look");
   };
 
   private onPointerUp = (e: PointerEvent) => {
@@ -356,6 +362,7 @@ export class World {
       fwd += -this.joystick.y;
       right += this.joystick.x;
       let mv = moveVector(fwd, right, this.camYaw);
+      if (fwd !== 0 || right !== 0) this.onActivity?.("move");
       const run = k.has("shift") || Math.hypot(this.joystick.x, this.joystick.y) > 0.92;
       if (this.autoWalk) {
         const d = new THREE.Vector3(this.autoWalk.target.x - this.pos.x, 0, this.autoWalk.target.z - this.pos.z);
