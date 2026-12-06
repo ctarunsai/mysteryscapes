@@ -12,7 +12,7 @@ const inView = (b, vp) => !!b && b.y >= 0 && b.x >= 0 && b.y + b.height <= vp.he
 
 async function main() {
   const { base, stop } = await startServer();
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--ignore-gpu-blocklist"] });
   const errors = [];
   try {
     const desk = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();

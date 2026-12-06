@@ -18,7 +18,7 @@ const SHOTS = process.env.SCREENSHOT_DIR ?? join(root, "e2e", "screenshots");
 async function main() {
   const { base, stop } = await startServer();
   log("server:", base);
-  const browser = await chromium.launch({ headless: !process.env.HEADED, executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+  const browser = await chromium.launch({ headless: !process.env.HEADED, executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"] });
   const errors = [];
   const names = ["Asha", "Ravi", "Meera", "Karthik"];
   const pages = [];

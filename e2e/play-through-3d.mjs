@@ -37,7 +37,7 @@ for (let i = 0; i < 50; i++) {
 const browser = await chromium.launch({
   headless: !process.env.HEADED,
   executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome",
-  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"],
 });
 const errors = [];
 async function newPage(i, viewport = { width: 1280, height: 720 }) {
