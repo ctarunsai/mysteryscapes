@@ -70,6 +70,10 @@ export class App {
     mount.append(this.root, this.toastBox, this.statusBadge);
     this.chatInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") this.sendChat();
+      if (e.key === "Escape") {
+        this.chatInput.blur(); // let Esc still close a close-up even while the chat box has focus
+        return;
+      }
       e.stopPropagation();
     });
     this.chatPanel = h(
