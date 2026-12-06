@@ -15,3 +15,6 @@ Times IST. Worktree /workspace/mysteryscapes-3dp, branch feat/3d-polish from ori
 - 03:32 IST: auto-ship watcher started for feat/3d-polish CI 47705420922 (/workspace/ms-ship.sh, log /tmp/ship-polish.log)
 - 03:57 IST: feat/3d-polish CI 47705420922 green -> merged to main c9a74ac (normal merge), pushed
 - 04:02 IST: visual CI 47706598286: play-through + reliability + 2D green; realplayer failed once on 'host sees Karthik away' within 20 s (passes locally in 3 min run) -> wait 45 s; merged main; re-pushed.
+- 04:36 IST: main CI 47710175214 on c9a74ac = success
+- 04:42 IST: Deploy 47714129169 on c9a74ac = failure | Smoke test Worker=success; Install Chromium for the post-deploy smoke test=success; Post-deploy smoke test (3D, 2 players)=failure; Post-deploy smoke test (3D production URL)=skipped; Upload smoke screenshots=success
+- 04:50 IST: main c9a74ac CI 47710175214 green; Deploy 47714129169 deployed Worker+both Pages, but the post-deploy 3D smoke failed on the runner (close-up didn't open in 60 s after E; screenshots timing out = slow runner). Same smoke against production from the box passed twice (21 s and 24 s load). Fix on fix/smoke-robust: dismiss the intro, fall back to inspecting the object directly.

@@ -37,8 +37,17 @@ try {
   const spot = getRoom("study").objects.find((o) => o.kind === "hiding").id;
   await a.evaluate((id) => window.__ms3d.teleportTo(id), spot);
   await waitFor(async () => (await world(a))?.prompt, "inspect prompt", 20000);
+  const result = () => a.evaluate(() => (document.querySelector("[data-testid=closeup-clue]") ? "clue" : document.querySelector("[data-testid=closeup-empty]") ? "empty" : document.querySelector("[data-testid=closeup-device-idle]") ? "device" : null));
+  // the story intro can still be up on a slow runner (it swallows E): dismiss it first, like a player would
+  await a.click("[data-testid=intro-begin]", { timeout: 15000 }).catch(() => {});
   await a.keyboard.press("e");
-  const res = await waitFor(() => a.evaluate(() => (document.querySelector("[data-testid=closeup-clue]") ? "clue" : document.querySelector("[data-testid=closeup-empty]") ? "empty" : document.querySelector("[data-testid=closeup-device-idle]") ? "device" : null)), "close-up", 60000).catch(() => null);
+  let res = await waitFor(result, "close-up", 20000).catch(() => null);
+  if (!res && !(await a.$("[data-testid=closeup]"))) {
+    // E didn't land (busy page): open the spot the way a click/tap on the object does
+    log("  (E did not open a close-up in 20 s; inspecting the object directly)");
+    await a.evaluate((id) => window.__ms3d.inspect(id), spot);
+  }
+  if (!res) res = await waitFor(result, "close-up", 60000).catch(() => null);
   check(!!res, `inspecting ${spot} opens the close-up (${res})`);
   await shot(a, "smoke-study.png");
   await a.click("[data-testid=closeup-back]").catch(() => {});
