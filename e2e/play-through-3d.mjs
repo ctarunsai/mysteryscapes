@@ -93,7 +93,7 @@ await host.click("[data-testid=open-feedback]");
 await host.fill("[data-testid=feedback-text]", "E2E: lovely study!");
 await host.click("[data-testid=feedback-send]");
 await host.waitForSelector(".toast:has-text('Thank')", { timeout: 10000 });
-check(true, "Send feedback shows a thank-you toast");
+check(await host.isVisible(".toast:has-text('reached the team')"), "Send feedback is delivered to POST /api/feedback and thanks the player");
 
 await host.press("[data-testid=name-input]", "Tab");
 await host.click("[data-testid=opt-color-sun]").catch(() => {});

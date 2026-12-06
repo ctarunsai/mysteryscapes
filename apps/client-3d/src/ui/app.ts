@@ -1172,7 +1172,7 @@ export class App {
   }
 
   private async submitFeedback(kind: FeedbackKind, text: string, stars?: number, contact?: string): Promise<void> {
-    const ok = await sendFeedback({ kind, text, stars, contact, ...this.feedbackContext() });
+    const ok = await sendFeedback({ kind, text, stars, contact, guestId: this.profile.profileId, ...this.feedbackContext() });
     this.toast(ok ? "Thank you! Your feedback reached the team. 💌" : "Thanks! We'll send it as soon as the server is reachable.", "good");
   }
 

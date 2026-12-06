@@ -75,16 +75,16 @@ import { buildFeedback, runSeedHash } from "../src/ui/feedback";
 import { CREATORS, licenseRows, assetRows } from "../src/ui/credits";
 
 describe("feedback payload", () => {
-  const env = { userAgent: "UA", viewport: "390x844@3" };
+  const env = { userAgent: "UA", viewport: "390x844" };
   it("matches the shared endpoint shape, caps text and validates contact", () => {
     const p = buildFeedback({ kind: "rating", stars: 9, text: " x".repeat(800), roomId: "study", runSeedHash: runSeedHash("run-1"), contact: "not-an-email" }, env);
-    expect(p).toMatchObject({ kind: "rating", stars: 5, client: "3d", roomId: "study", userAgent: "UA", viewport: "390x844@3" });
+    expect(p).toMatchObject({ kind: "rating", stars: 5, client: "3d", roomId: "study", userAgent: "UA", viewport: "390x844" });
     expect(p.text.length).toBeLessThanOrEqual(1000);
     expect(typeof p.protocolVersion).toBe("number");
     expect(p.contact).toBeUndefined();
     expect(buildFeedback({ kind: "bug", text: "hi", contact: "a@b.co" }, env).contact).toBe("a@b.co");
     expect(buildFeedback({ kind: "bug", text: "hi", stars: 3 }, env).stars).toBeUndefined();
-    expect(runSeedHash("run-1")).not.toContain("run");
+    expect(runSeedHash("run-1")).toMatch(/^[0-9a-f]{8}$/);
   });
 });
 
