@@ -115,8 +115,9 @@ try {
   check(sawEmpty, "blind searching hit at least one empty spot, and it said a teammate may find something");
 
   // ---- a hint is available and readable (and makes your own spots glint sooner)
-  await host.click("[data-testid=hint-tokens]").catch(() => {});
-  const modal = await host.waitForSelector("[data-testid=hint-modal]", { timeout: 10000 }).then(() => true, () => false);
+  // busy runner: Playwright's stability wait can starve, so fall back to a plain DOM click (what a tap does)
+  await host.click("[data-testid=hint-tokens]", { timeout: 15000 }).catch(() => host.$eval("[data-testid=hint-tokens]", (b) => b.click()).catch(() => {}));
+  const modal = await host.waitForSelector("[data-testid=hint-modal]", { timeout: 30000 }).then(() => true, () => false);
   check(modal, "hint button opens the hint options");
   const tokenBtn = await host.$("[data-testid=hint-token]");
   if (tokenBtn) {

@@ -131,7 +131,9 @@ try {
   check(cc && cc.found === 0 && cc.total >= 0, `${MODE}: view carries my own clue count (${cc?.found}/${cc?.total})`);
   const ccText = await host.textContent("[data-testid=clue-count]").catch(() => "");
   check(/Clues for you: 0 of \d+ found|No clues for you/.test(ccText ?? ""), `${MODE}: clue counter shown ("${(ccText ?? "").trim().slice(0, 60)}")`);
-  check(await host.waitForSelector("[data-testid=split-tip]", { state: "visible", timeout: 10000 }).then(() => true, () => false), `${MODE}: first-lock tip explains that clues are split between players`);
+  // the tip waits for the intro to be dismissed; on a slow runner the intro can appear after the first dismiss attempt
+  await host.$eval("[data-testid=intro-begin]", (b) => b.click()).catch(() => {});
+  check(await host.waitForSelector("[data-testid=split-tip]", { state: "visible", timeout: 30000 }).then(() => true, () => false), `${MODE}: first-lock tip explains that clues are split between players`);
   check(hv.run.glint === undefined && typeof hv.run.glintAt === "number", `${MODE}: no glint at the start (glint due in ${Math.round((hv.run.glintAt - hv.serverNow) / 1000)} s)`);
   await shot(host, `${MODE}-01-split-tip-and-counter.png`);
   await host.click("[data-testid=split-tip-ok]").catch(() => {});
