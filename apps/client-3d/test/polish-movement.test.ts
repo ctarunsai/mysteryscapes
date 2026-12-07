@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { promptScore, cameraClearance, findPath, walkGrid, type Bounds2, type TallCollider } from "../src/three/movement";
+import { cameraFit, promptScore, cameraClearance, findPath, walkGrid, type Bounds2, type TallCollider } from "../src/three/movement";
 
 const room: Bounds2 = { kind: "rect", minX: -5, maxX: 5, minZ: -4, maxZ: 4 };
 
@@ -51,5 +51,33 @@ describe("prompt scoring", () => {
   });
   it("from a distance, facing still breaks near-ties", () => {
     expect(promptScore(1.0, 0)).toBeLessThan(promptScore(0.9, Math.PI / 2));
+  });
+});
+
+describe("cameraFit (walking backwards towards a wall)", () => {
+  const round: Bounds2 = { kind: "circle", x: 0, z: 0, r: 5.2 };
+  const behind = (z: number) => cameraFit({ x: 0, z }, 0, 0.26, 3.2, round, 1.67);
+  it("keeps the full orbit when the camera fits", () => {
+    const f = behind(0);
+    expect(f.h).toBeCloseTo(Math.cos(0.26) * 3.2, 5);
+    expect(f.v).toBeCloseTo(Math.sin(0.26) * 3.2, 5);
+  });
+  it("travels with the player while there is room behind", () => {
+    expect(2.0 + behind(2.0).h).toBeGreaterThan(1.0 + behind(1.0).h);
+  });
+  it("pulls in and rises as the player backs up, so the camera keeps moving with them (not pinned to the wall)", () => {
+    const zs = [1.5, 2.5, 3.5, 4.2];
+    const cams = zs.map((z) => z + behind(z).h);
+    for (let i = 1; i < zs.length; i++) {
+      expect(behind(zs[i]).h).toBeLessThanOrEqual(behind(zs[i - 1]).h + 1e-9);
+      expect(behind(zs[i]).v).toBeGreaterThanOrEqual(behind(zs[i - 1]).v - 1e-9);
+      expect(cams[i]).toBeGreaterThanOrEqual(cams[i - 1] - 0.06); // never swings back towards the player (0.05 m march step)
+      expect(cams[i]).toBeLessThanOrEqual(5.2 - 0.25 + 0.6); // and stays (about) inside the room
+    }
+  });
+  it("never goes under the minimum distance or above the ceiling", () => {
+    const f = behind(4.9);
+    expect(f.h).toBeGreaterThanOrEqual(0.6);
+    expect(f.v).toBeLessThanOrEqual(1.67);
   });
 });

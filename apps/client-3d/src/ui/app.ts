@@ -142,6 +142,8 @@ export class App {
         return !!it;
       },
       closeCloseup: () => app.closeCloseup(),
+      /** Camera-follow test: simulate holding keys / the joystick for some seconds of game time. */
+      hold: (keys: string[], joystick: { x: number; y: number } | null, seconds: number) => app.world?.debugHold(keys, joystick, seconds),
       /** Reliability tests: simulate a GPU reset; read what the error reporter sent. */
       loseContext: (ms?: number) => app.engine?.simulateContextLoss(ms) ?? false,
       get errorLog() {
@@ -1168,7 +1170,11 @@ export class App {
     };
     pad.addEventListener("pointerdown", (e) => {
       id = e.pointerId;
-      pad.setPointerCapture(e.pointerId);
+      try {
+        pad.setPointerCapture(e.pointerId);
+      } catch {
+        /* some Android browsers drop the pointer before capture; the move handler still works */
+      }
       move(e);
     });
     pad.addEventListener("pointermove", (e) => e.pointerId === id && move(e));

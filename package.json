@@ -28,6 +28,7 @@
     "test:e2e:3d:playtest1": "MODE=3d node --import tsx e2e/playtest1.mjs",
     "test:e2e:3d:realplayer": "node --import tsx e2e/realplayer-3d.mjs",
     "test:e2e:3d:reliability": "node --import tsx e2e/reliability-3d.mjs",
+    "test:e2e:3d:camera": "node --import tsx e2e/camera-follow-3d.mjs",
     "test:e2e:3d:smoke-live": "node --import tsx e2e/deploy-smoke-3d.mjs"
   },
   "devDependencies": {

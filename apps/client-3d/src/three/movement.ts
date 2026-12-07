@@ -63,6 +63,28 @@ export function clampToBounds(p: P2, inset: number, b: Bounds2): P2 {
   return p;
 }
 
+/**
+ * Camera follow near walls. The orbit camera wants to sit `dist` behind the look target at `pitch`. When the room's
+ * wall (camera bounds) is closer than that behind the player, we used to clamp the camera onto the wall: walking
+ * backwards (towards the lens) then left the camera pinned there and the view stopped moving. Instead keep the camera
+ * a fixed offset from the player: pull it in horizontally to the room that is left (never under `minH`) and let it
+ * rise (up to `maxUp` above the target, i.e. under the ceiling) so it looks down over the shoulder.
+ * Returns the horizontal and vertical offset from the look target.
+ */
+export function cameraFit(t: P2, yaw: number, pitch: number, dist: number, b: Bounds2, maxUp: number, inset = 0.25, minH = 0.6): { h: number; v: number } {
+  const h0 = Math.cos(pitch) * dist, v0 = Math.min(maxUp, Math.sin(pitch) * dist);
+  const sx = Math.sin(yaw), cz = Math.cos(yaw);
+  let avail = 0;
+  for (let d = 0.05; d <= h0 + 1e-6; d += 0.05) {
+    if (!insideBounds(t.x + sx * d, t.z + cz * d, b, inset)) break;
+    avail = d;
+  }
+  if (avail >= h0 - 0.05) return { h: h0, v: v0 };
+  const h = Math.max(minH, avail);
+  const v = Math.max(v0, Math.min(maxUp, Math.sqrt(Math.max(0, dist * dist - h * h))));
+  return { h, v };
+}
+
 /** Camera-relative move vector from input axes (forward = away from camera). */
 export function moveVector(forward: number, right: number, cameraYaw: number): P2 {
   const len = Math.hypot(forward, right);
