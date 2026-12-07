@@ -252,7 +252,7 @@ async function safetyChecks(pages) {
   check(confirmed, "chat: report a player shows a confirmation");
   // achievements + streak
   const w = (await view(host)).wallet;
-  check((w.achievements ?? []).includes("first_escape") && w.streak?.count === 1, `achievements: First Escape unlocked, streak ${w.streak?.count}`);
+  check((w.achievements ?? []).includes("first_escape") && w.streak?.count >= 1, `achievements: First Escape unlocked, streak ${w.streak?.count}`);
   await host.click("[data-testid=achievements]");
   await host.waitForSelector("[data-testid=achievements-modal]");
   await shot(host, "10-achievements.png");

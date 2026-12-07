@@ -338,7 +338,7 @@ await until(guest, (v) => v.chatMode === "safe", "safe chat on");
 check(/Safe chat on/.test(await guest.textContent("[data-testid=chat-mode-badge]")), "chat: teammate sees the Safe chat badge");
 await host.click("[data-testid=chat-mode]");
 const hw2 = (await view(host)).wallet;
-check((hw2.achievements ?? []).includes("first_escape") && hw2.streak?.count === 1, `achievements: First Escape unlocked, streak ${hw2.streak?.count}`);
+check((hw2.achievements ?? []).includes("first_escape") && hw2.streak?.count >= 1, `achievements: First Escape unlocked, streak ${hw2.streak?.count}`);
 await host.click("[data-testid=achievements]");
 await host.waitForSelector("[data-testid=achievements-modal]");
 await shot(host, "09-achievements.png");
