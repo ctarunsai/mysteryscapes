@@ -134,6 +134,12 @@ jobs:
         env:
           SCREENSHOT_DIR: e2e/screenshots/3d-reliability
 
+      - name: 3D camera follow (walking backwards / diagonals on keyboard and joystick moves the player AND the camera)
+        if: success() || failure()
+        run: ROOM=lighthouse npm run test:e2e:3d:camera && ROOM=study npm run test:e2e:3d:camera
+        env:
+          SCREENSHOT_DIR: e2e/screenshots/3d-camera-follow
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v6

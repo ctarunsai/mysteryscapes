@@ -7,7 +7,7 @@ import { ROOM_BUILDERS, type BuiltRoom, type Interactable } from "./rooms";
 import { Character, createCharacter } from "./characters";
 import { PoseBuffer } from "./pose-buffer";
 import { makeRng } from "./variation";
-import { angleDelta, cameraClearance, clampToBounds, findPath, moveVector, resolve, shouldSendPose, walkGrid, type Grid, promptScore } from "./movement";
+import { angleDelta, cameraClearance, cameraFit, clampToBounds, findPath, moveVector, resolve, shouldSendPose, walkGrid, type Grid, promptScore } from "./movement";
 import { enhanceRoom } from "./realism";
 
 const PLAYER_RADIUS = 0.3;
@@ -49,6 +49,9 @@ export class World {
   // phones (round 2): the camera sits further back and higher so the room reads on a small screen
   private camPitch = matchMedia("(pointer: coarse)").matches ? 0.42 : 0.26;
   private camDist = matchMedia("(pointer: coarse)").matches ? 4.3 : 3.2;
+  /** Camera offset from the look target (horizontal, vertical), eased; shrinks/rises near walls (see cameraFit). */
+  private camH = 0;
+  private camV = 0;
   private camPos = new THREE.Vector3();
   private camTarget = new THREE.Vector3();
   private closeup: Interactable | null = null;
@@ -130,6 +133,7 @@ export class World {
     this.yaw = mine?.pose3d?.ry ?? Math.PI; // face into the room (north)
     this.camYaw = 0;
     this.camTarget.copy(this.lookPoint());
+    ({ h: this.camH, v: this.camV } = this.wantFit());
     this.camPos.copy(this.desiredCam());
     await this.syncPlayers(view);
     for (const [id, it] of room.interactables) {
@@ -287,6 +291,20 @@ export class World {
     if (it) this.walkTo3(it.reach, it);
   }
 
+  /**
+   * Tests: hold these keys / this joystick for `seconds` of game time at 60 fps (simulation only, no rendering), so
+   * movement and camera-follow checks don't depend on how fast a software-GL test browser can draw.
+   */
+  debugHold(keys: string[], joystick: { x: number; y: number } | null, seconds: number): void {
+    const prevKeys = new Set(this.keys), prevJoy = this.joystick;
+    this.keys = new Set(keys.map((k) => k.toLowerCase()));
+    if (joystick) this.joystick = joystick;
+    const n = Math.round(seconds * 60);
+    for (let i = 0; i < n; i++) this.frame(1 / 60, performance.now() / 1000);
+    this.keys = prevKeys;
+    this.joystick = prevJoy;
+  }
+
   debugState() {
     return {
       pos: { x: this.pos.x, z: this.pos.z },
@@ -300,6 +318,9 @@ export class World {
       stats: this.engine.stats,
       cam: { p: this.engine.camera.position.toArray().map((n) => +n.toFixed(2)), t: this.camTarget.toArray().map((n) => +n.toFixed(2)) },
       quality: this.engine.quality,
+      joystick: { ...this.joystick },
+      camFit: { h: +this.camH.toFixed(2), v: +this.camV.toFixed(2) },
+      keys: [...this.keys],
     };
   }
 
@@ -425,9 +446,17 @@ export class World {
   }
 
   private desiredCam(): THREE.Vector3 {
-    const r = this.camDist;
     const t = this.lookPoint();
-    return t.add(new THREE.Vector3(Math.sin(this.camYaw) * Math.cos(this.camPitch) * r, Math.sin(this.camPitch) * r, Math.cos(this.camYaw) * Math.cos(this.camPitch) * r));
+    return t.add(new THREE.Vector3(Math.sin(this.camYaw) * this.camH, this.camV, Math.cos(this.camYaw) * this.camH));
+  }
+
+  /** Where the camera should sit right now (offset from the look target) so it stays inside the room. */
+  private wantFit(): { h: number; v: number } {
+    const room = this.room;
+    const r = this.camDist, p = this.camPitch;
+    if (!room) return { h: Math.cos(p) * r, v: Math.sin(p) * r };
+    const t = this.lookPoint();
+    return cameraFit({ x: t.x, z: t.z }, this.camYaw, p, r, room.cameraBounds ?? room.bounds, room.ceiling - 0.25 - t.y);
   }
 
   private frame(dt: number, t: number): void {
@@ -557,11 +586,17 @@ export class World {
       if (this.me) this.me.root.visible = this.closeupT < 0.25;
     } else {
       if (this.me) this.me.root.visible = true;
+      // backing towards a wall: move in and rise over the shoulder (smoothly) instead of pinning the camera to it
+      const fit = this.wantFit(), ke = 1 - Math.exp(-dt * 6);
+      this.camH += (fit.h - this.camH) * ke;
+      this.camV += (fit.v - this.camV) * ke;
       const want = this.desiredCam();
       clampToBounds(want as unknown as { x: number; z: number }, 0.25, room.cameraBounds ?? room.bounds);
       want.y = THREE.MathUtils.clamp(want.y, 0.4, room.ceiling - 0.25);
       // camera collision: never sit inside a bookcase/cabinet between us and the camera; pull in instead
-      const head = this.lookPoint();
+      // cast from the player's own head: the look point sits ahead of us and can be inside a pillar or bookcase we
+      // are walking up to, which used to slam the camera onto the player's back
+      const head = new THREE.Vector3(this.pos.x, 1.38, this.pos.z);
       const clear = cameraClearance(head, want, room.colliders, null);
       const pulled = clear < 1;
       if (pulled) want.lerpVectors(head, want, Math.max(0.28, clear));

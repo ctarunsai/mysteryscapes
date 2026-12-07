@@ -248,7 +248,7 @@ export async function buildStudy(ctx: BuildCtx): Promise<BuiltRoom> {
     colliders: P.colliders,
     bounds: { kind: "rect", minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 },
     // the south wall is a "fourth wall": the camera may pull back through it, and it hides while it does
-    cameraBounds: { kind: "rect", minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 + 2.6 },
+    cameraBounds: { kind: "rect", minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 + 3.8 },
     cutaways: [{ plane: new THREE.Plane(new THREE.Vector3(0, 0, -1), D / 2 - 0.05), objects: [wallMeshes[1], wallGroups[1]] }],
     ceiling: H,
     spawn: [new THREE.Vector3(-0.7, 0, 2.6), new THREE.Vector3(0.5, 0, 2.7), new THREE.Vector3(1.6, 0, 2.5), new THREE.Vector3(-0.1, 0, 3.3)],

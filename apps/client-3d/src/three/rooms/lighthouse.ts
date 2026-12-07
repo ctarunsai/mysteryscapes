@@ -205,6 +205,9 @@ export async function buildLighthouse(ctx: BuildCtx): Promise<BuiltRoom> {
     interactables: P.interactables,
     colliders: P.colliders,
     bounds: { kind: "circle", x: 0, z: 0, r: R },
+    // the round wall is one-sided (BackSide), so seen from outside it disappears: like the study's "fourth wall" the
+    // camera may pull back through it instead of pinning against it when you walk backwards
+    cameraBounds: { kind: "circle", x: 0, z: 0, r: R + 2.4 },
     ceiling: H,
     spawn: [new THREE.Vector3(-0.8, 0, 2.2), new THREE.Vector3(0.5, 0, 2.4), new THREE.Vector3(1.5, 0, 1.9), new THREE.Vector3(-1.6, 0, 1.7)],
     devices: {},
