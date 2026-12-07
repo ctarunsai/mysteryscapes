@@ -50,49 +50,56 @@ try {
     check((await fetch(`${base}/api/errors`)).status === 401, "GET /api/errors needs the admin token");
   }
 
+  // a busy CI runner can take a while to boot a fresh tab (software GL in other tabs); wait for the join button,
+  // then click it, falling back to a plain DOM click (what a real tap does) if Playwright's stability check starves
+  async function clickJoin(p) {
+    await p.waitForSelector("[data-testid=join-room]", { timeout: 45000 }).catch(() => {});
+    await p.click("[data-testid=join-room]", { timeout: 15000 }).catch(() => p.$eval("[data-testid=join-room]", (b) => b.click()).catch(() => {}));
+  }
+
   // ---- (d) duplicated tab (sessionStorage copied, same browser): joins as a NEW player, the original keeps its seat
   const hostSeat = await seatOf(host);
   const dup = await pageWithSeat("dup-tab", hostSeat, host.context());
   await dup.goto(`${base}/?room=${code}&quality=low`);
-  await dup.click("[data-testid=join-room]", { timeout: 8000 }).catch(() => {});
-  await until(host, (v) => v.players.length === 3, "duplicate tab seated as a third player", 20000).catch(() => null);
+  await clickJoin(dup);
+  await until(host, (v) => v.players.length === 3, "duplicate tab seated as a third player", 45000).catch(() => null);
   const hv = await view(host);
   const dv = await view(dup);
   check(hv.players.length === 3 && dv?.you && dv.you !== hostId && hv.players.find((p) => p.id === hostId)?.connected, `duplicate tab joined as its own player; the original tab stayed connected (${hv.players.length} players)`);
-  await dup.click("[data-testid=leave]").catch(() => {});
-  await until(host, (v) => v.players.length === 2, "dup tab left", 15000).catch(() => {});
+  await dup.click("[data-testid=leave]", { timeout: 15000 }).catch(() => dup.$eval("[data-testid=leave]", (b) => b.click()).catch(() => {}));
+  await until(host, (v) => v.players.length === 2, "dup tab left", 30000).catch(() => {});
   await dup.close();
 
   // ---- (d) same seat opened in another browser/window: the old one shows "open in another tab" + "Play here"
   const other = await pageWithSeat("other-window", hostSeat);
   await other.goto(`${base}/?room=${code}&quality=low`);
-  await other.click("[data-testid=join-room]", { timeout: 8000 }).catch(() => {});
-  const ob = await waitFor(async () => ((await banner(host)) === "othertab" ? "othertab" : null), "host banner other tab", 15000).catch(() => "");
+  await clickJoin(other);
+  const ob = await waitFor(async () => ((await banner(host)) === "othertab" ? "othertab" : null), "host banner other tab", 30000).catch(() => "");
   check(ob === "othertab", `the replaced tab says the case is open elsewhere (banner=${ob})`);
   await shot(host, "rel-01-other-tab-banner.png");
   await host.click("[data-testid=banner-action-0]");
-  await until(host, (v) => v.you === hostId, "host plays here again", 15000);
-  const ob2 = await waitFor(async () => ((await banner(other)) === "othertab" ? "othertab" : null), "other banner", 15000).catch(() => "");
+  await until(host, (v) => v.you === hostId, "host plays here again", 30000);
+  const ob2 = await waitFor(async () => ((await banner(other)) === "othertab" ? "othertab" : null), "other banner", 30000).catch(() => "");
   check((await banner(host)) === "" && ob2 === "othertab", "\"Play here\" takes the seat back; the other window now shows the banner");
   await other.close();
 
   // ---- (d) invite link to a full room: friendly "full" banner, not a silent failure
   const extra = [await newPage("p3"), await newPage("p4")];
   for (const [i, p] of extra.entries()) await joinRoom(base, p, code, `Extra${i}`);
-  await until(host, (v) => v.players.length === 4, "4 players", 20000);
+  await until(host, (v) => v.players.length === 4, "4 players", 45000);
   const fifth = await newPage("p5");
   await fifth.goto(`${base}/?room=${code}&quality=low`);
-  await fifth.click("[data-testid=join-room]", { timeout: 8000 }).catch(() => {});
-  const fb = await waitFor(async () => ((await banner(fifth)) === "full" ? "full" : null), "full banner", 15000).catch(() => "");
+  await clickJoin(fifth);
+  const fb = await waitFor(async () => ((await banner(fifth)) === "full" ? "full" : null), "full banner", 30000).catch(() => "");
   check(fb === "full", `5th player via invite sees "this case is full" (banner=${fb})`);
   await shot(fifth, "rel-02-room-full.png");
-  for (const p of extra) await p.click("[data-testid=leave]").catch(() => {});
-  await until(host, (v) => v.players.length === 2, "extras left", 15000);
+  for (const p of extra) await p.click("[data-testid=leave]", { timeout: 15000 }).catch(() => p.$eval("[data-testid=leave]", (b) => b.click()).catch(() => {}));
+  await until(host, (v) => v.players.length === 2, "extras left", 30000);
   for (const p of extra) await p.close();
 
   // ---- invite link to a closed room
   await fifth.goto(`${base}/?room=ZZZZ9&quality=low`);
-  await fifth.click("[data-testid=join-room]", { timeout: 8000 }).catch(() => {});
+  await clickJoin(fifth);
   const gb = await waitFor(async () => ((await banner(fifth)) === "gone" ? "gone" : null), "gone banner", 15000).catch(() => "");
   check(gb === "gone", `invite to a closed/finished room explains it has closed (banner=${gb})`);
 
