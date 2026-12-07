@@ -16,7 +16,7 @@ concurrency:
 jobs:
   checks:
     name: Lint, typecheck, test, build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, box]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -47,7 +47,7 @@ jobs:
   e2e:
     name: Multiplayer play-through (Playwright)
     needs: checks
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, box]
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
@@ -67,7 +67,7 @@ jobs:
 
       - name: Install Chromium for Playwright
         if: steps.e2e.outputs.present == 'true'
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium  # self-hosted box: system deps already installed; a no-op when cached
 
       - name: Build
         if: steps.e2e.outputs.present == 'true'
@@ -85,6 +85,7 @@ jobs:
 
       - name: Upload screenshots / artifacts
         if: always() && steps.e2e.outputs.present == 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: e2e-artifacts
@@ -98,7 +99,7 @@ jobs:
   e2e-3d:
     name: 3D real-player, playtest-1 and reliability (Playwright)
     needs: checks
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, box]
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
@@ -112,7 +113,7 @@ jobs:
         run: npm ci
 
       - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium  # self-hosted box: system deps already installed; a no-op when cached
 
       - name: Build 3D client + server
         run: npm run build:3d && npm run build -w @mysteryscapes/server
@@ -136,6 +137,7 @@ jobs:
 
       - name: Upload screenshots
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: e2e-3d-artifacts
@@ -146,7 +148,7 @@ jobs:
   e2e-3d-play:
     name: 3D play-through, all rooms (Playwright, non-blocking)
     needs: checks
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, box]
     timeout-minutes: 50
     # NON-BLOCKING (Dec 2026): this 2-player, 3-room run at ~2 fps software GL on shared runners flakes from runner
     # slowness only (late E presses, slow pose relay, screenshot timeouts). It still runs and reports on every push;
@@ -164,7 +166,7 @@ jobs:
         run: npm ci
 
       - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium  # self-hosted box: system deps already installed; a no-op when cached
 
       - name: 3D play-through (2 players, every room)
         run: npm run test:e2e:3d
@@ -174,6 +176,7 @@ jobs:
 
       - name: Upload screenshots
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: e2e-3d-play-artifacts

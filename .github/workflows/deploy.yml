@@ -26,7 +26,7 @@ env:
 jobs:
   gate:
     name: Check CI result and secrets
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, box]
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     outputs:
       enabled: ${{ steps.check.outputs.enabled }}
@@ -47,7 +47,7 @@ jobs:
     name: Deploy Worker + Pages
     needs: gate
     if: needs.gate.outputs.enabled == 'true'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, box]
     timeout-minutes: 35
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -150,7 +150,7 @@ jobs:
       # Fails the Deploy workflow loudly if the live 3D game is broken: 2 headless players join, enter The Study,
       # see each other and inspect one object, against the exact deployment that was just published.
       - name: Install Chromium for the post-deploy smoke test
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium  # self-hosted box: system deps already installed; a no-op when cached
 
       - name: Post-deploy smoke test (3D, 2 players)
         env:
@@ -170,6 +170,7 @@ jobs:
 
       - name: Upload smoke screenshots
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: deploy-smoke
