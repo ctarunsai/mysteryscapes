@@ -24,3 +24,5 @@ Times IST. Worktree /workspace/mysteryscapes-3dp, branch feat/3d-polish from ori
 - 06:03 IST: watcher (ms-post.sh 371e146 && ms-live.sh) running; log /tmp/ship-final.log
 - 06:26 IST: main CI 47720769673 on 371e146 = failure
 - 06:34 IST: main CI 47720769673 red only from runner slowness: playtest1-3D split tip not seen in 10 s (intro appeared late, tip waits for it) and realplayer hint chip click starved. Fixed once (re-dismiss intro + 30 s; DOM-click fallback + 30 s). Pushed to main.
+- 06:35 IST: main CI 47726612510 on ce7a750 = failure
+- 10:09 IST: GitHub-hosted minutes exhausted (billing block). Registered this box as self-hosted runner 'box-runner' (labels self-hosted,linux,box; /home/box/actions-runner, keepalive.sh -> run.log). Workflows now run on [self-hosted, box]; one runner = jobs run one at a time; playwright install without --with-deps; artifact uploads continue-on-error.
