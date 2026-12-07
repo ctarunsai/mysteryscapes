@@ -30,7 +30,7 @@ env:
 
 jobs:
   deploy:
-    runs-on: [self-hosted, box]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
